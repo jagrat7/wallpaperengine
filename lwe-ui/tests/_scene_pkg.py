@@ -1,6 +1,7 @@
 """Builders for synthetic wallpaper packages, copied from test_texcomp.py: one TEXV0005/TEXB0003
-texture, a scene.pkg holding textures, and the source of a stub texture encoder that writes 16
-deterministic bytes per 4x4 block, so sizes and order are checkable without the real encoder."""
+texture, a scene.pkg holding textures, and the source of a stub texture encoder that reports the
+current revision and writes deterministic bytes per 4x4 block (8 for BC4, 16 otherwise), so sizes and
+order are checkable without the real encoder."""
 from __future__ import annotations
 
 import struct
@@ -35,9 +36,11 @@ def _pkg(files: dict[str, bytes]) -> bytes:
 STUB_ENCODER = (
     "#!/usr/bin/env python3\n"
     "import sys, struct\n"
+    "if sys.argv[1:] == ['--caps']:\n"
+    "    print('lwe_bc7enc 2'); sys.exit(0)\n"
     "d = sys.stdin.buffer.read()\n"
     "w, h, fmt = struct.unpack('<III', d[:12])\n"
     "blocks = ((w + 3) // 4) * ((h + 3) // 4)\n"
     "if len(d) - 12 < w * h * 4:\n"
     "    sys.stderr.write('stub: short pixel read'); sys.exit(2)\n"
-    "sys.stdout.buffer.write(bytes([fmt]) * (blocks * 16))\n")
+    "sys.stdout.buffer.write(bytes([fmt]) * (blocks * (8 if fmt == 4 else 16)))\n")

@@ -4,6 +4,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Logging/StatePaths.h"
 #include "WallpaperEngine/Render/LoadQuality.h"
+#include "WallpaperEngine/Render/TexcacheMeta.h"
 #include <set>
 
 #include <lz4.h>
@@ -234,17 +235,28 @@ bool uploadFromTexcache (
 	default:
 	    return false;
     }
+    // an embedded R8 or RG88 picture uploads as RGBA, which a BC4 or BC5 entry cannot hold
+    if (h.freeImageFormat != FIF_UNKNOWN && h.format != TextureFormat_ARGB8888) {
+	return false;
+    }
     const auto it = h.images.find (0);
     if (it == h.images.end () || it->second.empty ()) {
 	return false;
     }
-    const auto& mip0 = it->second.front ();
-    const auto pixels = materializeMip (*mip0);
-    if (pixels.data == nullptr || pixels.size <= 0) {
-	return false;
+    WallpaperEngine::Render::TexcacheKey key (
+	static_cast<uint32_t> (h.format), static_cast<uint32_t> (h.freeImageFormat),
+	static_cast<uint32_t> (it->second.size ())
+    );
+    std::vector<std::pair<uint32_t, uint32_t>> sourceLevels;
+    for (const auto& mip : it->second) {
+	const auto pixels = materializeMip (*mip);
+	if (pixels.data == nullptr || pixels.size <= 0) {
+	    return false;
+	}
+	key.addLevel (mip->width, mip->height, pixels.data, static_cast<uint64_t> (pixels.size));
+	sourceLevels.emplace_back (mip->width, mip->height);
     }
-    const std::string key = WallpaperEngine::Data::Utils::sha256_hex (pixels.data, (size_t)pixels.size);
-    std::filesystem::path base = WallpaperEngine::State::engineDir () / "texcache" / key;
+    std::filesystem::path base = WallpaperEngine::State::engineDir () / "texcache" / key.name ();
     std::filesystem::path bc = base;
     bc += ".bc";
     std::filesystem::path mp = base;
@@ -253,53 +265,54 @@ bool uploadFromTexcache (
     if (!std::filesystem::exists (bc, ec) || !std::filesystem::exists (mp, ec)) {
 	return false;
     }
-    nlohmann::json meta;
+    const auto blobSize = std::filesystem::file_size (bc, ec);
+    if (ec) {
+	return false;
+    }
+    // the cache is user state and the raw asset is always there, so any entry that does not
+    // describe this exact upload sends the texture to the raw path instead
+    std::optional<WallpaperEngine::Render::TexcacheEntry> entry;
     try {
+	nlohmann::json meta;
 	std::ifstream mf (mp);
 	mf >> meta;
+	entry = WallpaperEngine::Render::acceptTexcacheMeta (
+	    meta, want, WallpaperEngine::Render::texcacheExpectedLevels (want, sourceLevels), blobSize
+	);
     } catch (...) {
 	return false;
     }
-    if (meta.value ("gl", std::string ()) != want) {
+    if (!entry.has_value ()) {
 	return false;
-    }
-    // the cache is user state and the raw asset is always there, so a meta file that does
-    // not describe a mip chain sends the upload to the raw path instead of an empty texture
-    const auto mipsIt = meta.find ("mips");
-    if (mipsIt == meta.end () || !mipsIt->is_array () || mipsIt->empty ()) {
-	return false;
-    }
-    const auto& mips = *mipsIt;
-    for (const auto& m : mips) {
-	if (!m.is_array () || m.size () < 3 || !m[0].is_number_integer () || !m[1].is_number_integer ()
-	    || !m[2].is_number_unsigned () || m[0].get<int> () <= 0 || m[1].get<int> () <= 0) {
-	    return false;
-	}
     }
     std::ifstream bf (bc, std::ios::binary);
     std::vector<char> blob ((std::istreambuf_iterator<char> (bf)), std::istreambuf_iterator<char> ());
+    if (blob.size () != blobSize) {
+	return false;
+    }
+    if (WallpaperEngine::Data::Utils::sha256_hex (blob.data (), blob.size ()) != entry->digest) {
+	return false;
+    }
+    const auto& levels = entry->levels;
 
     int startLevel = 0;
-    if (capDimension > 0 && mips.size () > 1) {
+    if (capDimension > 0 && levels.size () > 1) {
 	int i = 0;
-	for (const auto& m : mips) {
-	    if (std::max (m[0].get<int> (), m[1].get<int> ()) >= capDimension) {
+	for (const auto& m : levels) {
+	    if (std::max (m.width, m.height) >= capDimension) {
 		startLevel = i;
 	    }
 	    i++;
 	}
     }
 
-    size_t off = 0;
     int level = 0;
     uint64_t uploaded = 0;
-    for (const auto& m : mips) {
-	const int mw = m[0].get<int> ();
-	const int mh = m[1].get<int> ();
-	const size_t bytes = m[2].get<size_t> ();
-	if (off + bytes > blob.size ()) {
-	    return false;
-	}
+    for (const auto& m : levels) {
+	const int mw = m.width;
+	const int mh = m.height;
+	const size_t bytes = m.bytes;
+	const size_t off = m.offset;
 	if (level >= startLevel) {
 	    // rebased (see the raw path's note): the capped chain uploads as a COMPLETE
 	    // pyramid at levels 0.. so the driver never infers - and allocates - the
@@ -309,7 +322,6 @@ bool uploadFromTexcache (
 	    );
 	    uploaded += bytes;
 	}
-	off += bytes;
 	level++;
     }
     const int resident = level - startLevel;

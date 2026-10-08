@@ -61,18 +61,20 @@ def _pkg(files: dict[str, bytes]) -> bytes:
 def main() -> None:
     from lwe_ui import texcomp
 
-    # stub shim: 16 deterministic bytes per 4x4 block, so sizes and concat order are
-    # checkable without the real encoder
+    # stub shim: deterministic bytes per 4x4 block (8 for BC4, 16 otherwise), so sizes and
+    # concat order are checkable without the real encoder
     shim = Path(_TMP) / "stub_bc7enc"
     shim.write_text(
         "#!/usr/bin/env python3\n"
         "import sys, struct\n"
+        "if sys.argv[1:] == ['--caps']:\n"
+        "    print('lwe_bc7enc 2'); sys.exit(0)\n"
         "d = sys.stdin.buffer.read()\n"
         "w, h, fmt = struct.unpack('<III', d[:12])\n"
         "blocks = ((w + 3) // 4) * ((h + 3) // 4)\n"
         "if len(d) - 12 < w * h * 4:\n"
         "    sys.stderr.write('stub: short pixel read'); sys.exit(2)\n"
-        "sys.stdout.buffer.write(bytes([fmt]) * (blocks * 16))\n")
+        "sys.stdout.buffer.write(bytes([fmt]) * (blocks * (8 if fmt == 4 else 16)))\n")
     shim.chmod(0o755)
     os.environ["LWE_BC7ENC"] = str(shim)
     texcomp.CACHE = str(Path(_TMP) / "cache")
@@ -99,13 +101,15 @@ def main() -> None:
     assert r == {"encoded": 1, "failed": 0, "total": 1}, r
     assert prog[0] == (0, 1) and prog[-1] == (1, 1), prog
 
-    key = hashlib.sha256(big).hexdigest()
+    key = texcomp._key_of(0, texcomp.UNKNOWN, [[(128, 128, big)]])
     bcp = Path(texcomp.CACHE) / (key + ".bc")
     mp = Path(texcomp.CACHE) / (key + ".meta")
     assert bcp.exists() and mp.exists(), "blob + meta pair written"
     meta = json.loads(mp.read_text())
     assert meta["wallpaper"] == "100" and meta["gl"] == "BC7"
     assert meta["fmt_src"] == "ARGB8888" and meta["tw"] == 128 and meta["th"] == 128
+    assert meta["enc"] == texcomp.ENC_REVISION and meta["key"] == texcomp.KEY_VERSION
+    assert meta["bc_sha256"] == hashlib.sha256(bcp.read_bytes()).hexdigest()
     # level-0-only color grows the sRGB chain: 128 -> 1 is 8 levels
     assert len(meta["mips"]) == 8, meta["mips"]
     expect = sum(((w + 3) // 4) * ((h + 3) // 4) * 16 for w, h, _n in meta["mips"])

@@ -109,6 +109,11 @@ def _compress(ctx: Context, args: list[str]) -> int:
         message = f"the texture encoder {texcomp.shim_path()} is missing; nothing was compressed"
         ctx.error(message, "lwe: " + message)
         return REFUSED
+    if not texcomp.shim_current():
+        message = (f"the texture encoder {texcomp.shim_path()} is out of date; rebuild it with install.sh, "
+                   "nothing was compressed")
+        ctx.error(message, "lwe: " + message)
+        return REFUSED
     results = []
     for row in named:
         result = compress.compress_one(row)

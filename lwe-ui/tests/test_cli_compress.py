@@ -7,7 +7,7 @@ with the stub encoder and a scratch state tree: a 128x128 ARGB8888 and a 128x128
 known byte counts, a truncated texture counts as failed and in neither figure, a second run is
 already compressed, a video has nothing to compress and is never encoded, a scene with nothing
 eligible and a pool row without files say so, --all covers the pool only, a missing encoder
-refuses with no cache written, and a preset's textures are owned by its base. A package that
+refuses with no cache written, as does one that does not report the current revision, and a preset's textures are owned by its base. A package that
 cannot be read is named on stderr and skipped, the rest go on and the run exits 1; two textures
 that share a cache key count their pair on disk once. before counts every stored mip at the
 engine's upload size (RG88 at 2 bytes a texel), a web wallpaper is never encoded even when its
@@ -132,6 +132,11 @@ def setUpModule() -> None:
         raise AssertionError(f"the PySide6 poison did not bite: {bite.returncode} {bite.stderr}")
     _RUNS["no-encoder"] = _child(["compress", "--all"], BIN / "absent")
     _CACHES["no-encoder"] = _cache()
+    old = BIN / "old_bc7enc"
+    old.write_text(STUB_ENCODER.replace("if sys.argv[1:] == ['--caps']:", "if False:"), encoding="utf-8")
+    old.chmod(0o755)
+    _RUNS["old-encoder"] = _child(["compress", "--all"], old)
+    _CACHES["old-encoder"] = _cache()
     _RUNS["video"] = _child(["compress", "1100000003"], stub)
     _CACHES["video"] = {"exists": CACHE.exists()}
     _RUNS["first"] = _child(["-j", "compress", "1100000001", "1100000002", "1100000003"], stub)
@@ -201,7 +206,7 @@ class MeasureTest(unittest.TestCase):
             self.assertEqual(done, {"encoded": 2, "failed": 1, "total": 3})
             disk = sum(p.stat().st_size for p in cache.iterdir())
             self.assertEqual(m, {"eligible": 3, "bytes_before": side * 4 + side,
-                                 "bytes_after": ARGB_AFTER + 16384, "disk_bytes": disk})
+                                 "bytes_after": ARGB_AFTER + 8192, "disk_bytes": disk})
             again: dict = {}
             self.assertEqual(texcomp.encode_scene(str(scene), "Measured", measure=again),
                              {"encoded": 0, "failed": 1, "total": 1})
@@ -253,6 +258,13 @@ class CompressTest(unittest.TestCase):
                                                  "nothing was compressed"])
         self.assertEqual(_CACHES["no-encoder"], {})
 
+    def test_an_encoder_without_the_current_revision_refuses_and_writes_no_cache(self) -> None:
+        r = _RUNS["old-encoder"]
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertEqual(r.stderr.splitlines(), [f"lwe: the texture encoder {BIN / 'old_bc7enc'} is out of date; "
+                                                 "rebuild it with install.sh, nothing was compressed"])
+        self.assertEqual(_CACHES["old-encoder"], {})
+
     def test_measured_bytes_failures_and_a_video(self) -> None:
         r = _RUNS["first"]
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -262,17 +274,17 @@ class CompressTest(unittest.TestCase):
             return sum(size for name, (size, owner) in cache.items() if owner == wid and name.endswith(suffix))
 
         disk_a, disk_b = owned("1100000001"), owned("1100000002")
-        self.assertEqual(owned("1100000001", ".bc"), ARGB_AFTER + 16384)
+        self.assertEqual(owned("1100000001", ".bc"), ARGB_AFTER + 8192)
         self.assertEqual(json.loads(r.stdout), {
             "wallpapers": [
                 {"id": "1100000001", "title": "Alpha", "result": "compressed", "bytes_before": 128 * 128 * 5,
-                 "bytes_after": ARGB_AFTER + 16384, "failed": 0, "disk_bytes": disk_a, "links_not_read": []},
+                 "bytes_after": ARGB_AFTER + 8192, "failed": 0, "disk_bytes": disk_a, "links_not_read": []},
                 {"id": "1100000002", "title": "Bravo", "result": "compressed", "bytes_before": 128 * 128 * 4,
                  "bytes_after": ARGB_AFTER, "failed": 1, "disk_bytes": disk_b, "links_not_read": []},
                 {"id": "1100000003", "title": "Charlie", "result": "nothing", "bytes_before": 0,
                  "bytes_after": 0, "failed": 0, "disk_bytes": 0, "links_not_read": []}],
             "total": {"compressed": 2, "named": 3, "bytes_before": 128 * 128 * 9,
-                      "bytes_after": 2 * ARGB_AFTER + 16384, "disk_bytes": disk_a + disk_b}})
+                      "bytes_after": 2 * ARGB_AFTER + 8192, "disk_bytes": disk_a + disk_b}})
 
     def test_a_presets_textures_are_owned_by_its_base(self) -> None:
         r = _RUNS["preset"]

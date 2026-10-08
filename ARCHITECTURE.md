@@ -277,10 +277,12 @@ texel size), and mip residency can cap uploads to the
 largest live output dimension with per-frame demand expansion (on by default,
 any `LWE_TEXDETAIL` other than auto opts out;
 `MipResidency.cpp`). Offline BC7/BC4/BC5 compression is ingested from a disk cache
-keyed by sha256 of the stored mip0 bytes, after the container's LZ4 wrapping is
-reversed and before any image decode (`uploadFromTexcache`, `CTexture.cpp::uploadFromTexcache`;
+keyed by sha256 of the source's format, image type and every stored level, after the
+container's LZ4 wrapping is reversed and before any image decode (`uploadFromTexcache`, `CTexture.cpp::uploadFromTexcache`;
 the encoder shim is `tools/texcomp/lwe_bc7enc.cpp`, x86-64 only via ispc; the cache
-producer is the panel's import wizard). And the full-reclaim path is not pause at all:
+producer is the panel's import wizard and `lwe compress`; an entry the reader cannot
+match to its source, or one without encoding revision 2 and key version 2, loads raw,
+`Render/TexcacheMeta.cpp::acceptTexcacheMeta`). And the full-reclaim path is not pause at all:
 it is `stop` - on the Wayland desktop the fullscreen/app-condition policies release the
 outputs (section 2.6; elsewhere stop pauses),
 and the panel's master switch stops the engine service outright

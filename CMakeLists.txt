@@ -482,6 +482,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CObject.cpp
     src/WallpaperEngine/Render/CTexture.cpp
     src/WallpaperEngine/Render/CTexture.h
+    src/WallpaperEngine/Render/TexcacheMeta.h
+    src/WallpaperEngine/Render/TexcacheMeta.cpp
     src/WallpaperEngine/Render/AlbumTexture.h
     src/WallpaperEngine/Render/AlbumTexture.cpp
     src/WallpaperEngine/Render/TextureProvider.h
@@ -640,6 +642,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
         src/WallpaperEngine/Testing/Cases/TextureComponentFlags.cpp
+        src/WallpaperEngine/Testing/Cases/TexcacheMeta.cpp
         src/WallpaperEngine/Testing/Cases/InstrumentRegistry.cpp
         src/WallpaperEngine/Testing/Cases/CommandSocket.cpp
         src/WallpaperEngine/Testing/Cases/LaneState.cpp
