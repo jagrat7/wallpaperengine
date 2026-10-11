@@ -868,9 +868,7 @@ void CImage::setupPasses () {
 	std::shared_ptr<const CFBO> prevDrawTo = drawTo;
 	bool writesToTarget = false;
 	const bool isFirstPass = first;
-	GLuint spacePosition = (isFirstPass)
-	    ? (this->m_hasPuppetMesh ? this->m_puppetSpacePosition : this->getCopySpacePosition ())
-	    : this->getPassSpacePosition ();
+	GLuint spacePosition = (isFirstPass) ? this->getCopySpacePosition () : this->getPassSpacePosition ();
 	const glm::mat4* projection
 	    = (isFirstPass) ? &this->m_modelViewProjectionCopy : &this->m_modelViewProjectionPass;
 	const glm::mat4* inverseProjection
@@ -883,11 +881,6 @@ void CImage::setupPasses () {
 	    isFirstPass ? &this->m_lweScreenVPComposite : &this->m_modelViewProjectionPass
 	);
 	first = false;
-
-	if (isFirstPass && this->m_hasPuppetMesh) {
-	    pass->setBlendingMode (BlendingMode_Translucent);
-	    this->setupPuppetGeometryCallback (pass);
-	}
 
 	pass->setModelMatrix (&this->m_modelMatrix);
 
@@ -911,9 +904,15 @@ void CImage::setupPasses () {
 	    pass->setClassicLocalFrame (false);
 	    pass->setScreenViewProjectionMatrix (projection);
 
-	    if (isFirstPass && this->m_hasPuppetMesh && !this->m_puppetScreenSpace) {
-		this->m_puppetScreenSpace = true;
-		this->updatePuppetPositionBuffer (this->m_size);
+	    if (this->m_hasPuppetMesh) {
+		if (!this->m_puppetScreenSpace) {
+		    this->m_puppetScreenSpace = true;
+		    this->updatePuppetPositionBuffer (this->m_size);
+		}
+		if (isFirstPass) {
+		    pass->setBlendingMode (BlendingMode_Translucent);
+		}
+		this->setupPuppetGeometryCallback (pass);
 	    }
 	}
 
