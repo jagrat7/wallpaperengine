@@ -197,6 +197,7 @@ protected:
     OperatorFunc createTurbulenceOperator (const TurbulenceOperator& op);
     OperatorFunc createVortexOperator (const VortexOperator& op);
     OperatorFunc createControlPointAttractOperator (const ControlPointAttractOperator& op);
+    OperatorFunc createCollisionPlaneOperator (const CollisionPlaneOperator& op);
     OperatorFunc createOscillateAlphaOperator (const OscillateAlphaOperator& op);
     OperatorFunc createOscillateSizeOperator (const OscillateSizeOperator& op);
     OperatorFunc createOscillatePositionOperator (const OscillatePositionOperator& op);

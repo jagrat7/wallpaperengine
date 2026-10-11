@@ -319,7 +319,7 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
 	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
 	    .size = it.user ("size", properties, glm::vec2 (0.0f))->value->getVec2 (),
-	    .parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (0.0f)),
+	    .parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (1.0f)),
 	    .colorBlendMode = it.user ("colorBlendMode", properties, 0),
 	    .brightness = it.user ("brightness", properties, 1.0f),
 	    .copyBackground = it.optional ("copybackground", false),
@@ -478,7 +478,7 @@ ParticleUniquePtr ObjectParser::parseParticle (const JSON& it, const Project& pr
 		    .scale = it.user ("scale", properties, glm::vec3 (1.0f)),
 		    .angles = it.user ("angles", properties, glm::vec3 (0.0f)),
 		    .visible = it.user ("visible", properties, true),
-		    .parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (0.0f)),
+		    .parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (1.0f)),
 		    .particleFile = "",
 		    .animationMode = "sequence",
 		    .sequenceMultiplier = 1.0f,
@@ -531,7 +531,7 @@ ParticleUniquePtr ObjectParser::parseParticle (const JSON& it, const Project& pr
 	data.scale = it.user ("scale", properties, glm::vec3 (1.0f));
 	data.angles = it.user ("angles", properties, glm::vec3 (0.0f));
 	data.visible = it.user ("visible", properties, true);
-	data.parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (0.0f));
+	data.parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (1.0f));
 	data.particleFile = particleFile;
 
 	const auto instanceOverrideIt = it.optional ("instanceoverride");
@@ -695,7 +695,7 @@ ParticleData ObjectParser::parseParticleCore (const JSON& particleJson, const Pr
 	.scale = Builders::UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
 	.angles = Builders::UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
 	.visible = Builders::UserSettingBuilder::fromValue (true),
-	.parallaxDepth = Builders::UserSettingBuilder::fromValue (glm::vec2 (0.0f)),
+	.parallaxDepth = Builders::UserSettingBuilder::fromValue (glm::vec2 (1.0f)),
 	.particleFile = "",
 	.animationMode = animationMode,
 	.sequenceMultiplier = sequenceMultiplier,
@@ -935,6 +935,13 @@ ParticleOperatorUniquePtr ObjectParser::parseParticleOperator (const JSON& it, c
 	return std::make_unique<ControlPointAttractOperator> (
 	    it.optional ("controlpoint", 0), it.user ("origin", properties, glm::vec3 (0.0f)),
 	    it.user ("scale", properties, 100.0f), it.user ("threshold", properties, 1000.0f)
+	);
+    } else if (name == "collisionplane") {
+	return std::make_unique<CollisionPlaneOperator> (
+	    it.optional ("controlpoint", 0), it.optional ("flags", 0),
+	    it.optional<std::string> ("collisionbehavior", ""),
+	    it.user ("plane", properties, glm::vec3 (0.0f, 1.0f, 0.0f)), it.user ("distance", properties, -150.0f),
+	    it.user ("bouncefactor", properties, 0.0f)
 	);
     } else if (name == "oscillatealpha") {
 	return std::make_unique<OscillateAlphaOperator> (

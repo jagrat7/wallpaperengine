@@ -1170,10 +1170,12 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	const float influence = this->getScene ().camera.parallax.mouseInfluence->value->getFloat ();
 	const float delay = this->getScene ().camera.parallax.delay->value->getFloat ();
 	const float dt = g_Time - g_TimeLast;
-	const float lag = delay <= 0.0f ? 1.0f : glm::clamp (dt / delay, 0.0f, 1.0f);
+	const float lag = delay <= 0.0f ? 1.0f : std::min (1.0f, (1.0f - delay / 3.0f) * 10.0f * dt);
 
 	const glm::vec2 centeredMouse = this->m_mousePosition - glm::vec2 (0.5f, 0.5f);
-	this->m_parallaxDisplacement = glm::mix (this->m_parallaxDisplacement, centeredMouse * influence, lag);
+	if (lag > 0.0f) {
+	    this->m_parallaxDisplacement = glm::mix (this->m_parallaxDisplacement, centeredMouse * influence, lag);
+	}
     }
 
     // g_ParallaxPosition rides the same smoothed, influence-scaled displacement;
@@ -1762,6 +1764,45 @@ const glm::vec2* CScene::getMousePositionLast () const { return &this->m_mousePo
 const glm::vec2* CScene::getMousePositionNormalized () const { return &this->m_mousePositionNormalized; }
 
 const glm::vec2* CScene::getParallaxDisplacement () const { return &this->m_parallaxDisplacement; }
+
+glm::vec2 CScene::parallaxOffset (const Object& object) const {
+    const auto& camera = this->getScene ().camera;
+    if (!camera.parallax.enabled->value->getBool ()
+	|| this->getContext ().getApp ().getContext ().settings.mouse.disableparallax) {
+	return glm::vec2 (0.0f);
+    }
+
+    const Object* root = &object;
+    for (int depth = 0; root->parent.has_value () && depth < 32; depth++) {
+	const CObject* parent = this->getObject (root->parent.value ());
+	if (parent == nullptr) {
+	    break;
+	}
+	root = &parent->getObject ();
+    }
+
+    glm::vec2 depth (1.0f);
+    if (root->is<Image> ()) {
+	depth = root->as<Image> ()->parallaxDepth->value->getVec2 ();
+    } else if (root->is<Particle> ()) {
+	depth = root->as<Particle> ()->parallaxDepth->value->getVec2 ();
+    }
+
+    const float amount = camera.parallax.amount->value->getFloat ();
+    const float width = static_cast<float> (this->getWidth ());
+    const float height = static_cast<float> (this->getHeight ());
+    glm::vec2 offset { -depth.x * amount * this->m_parallaxDisplacement.x * width,
+		       depth.y * amount * this->m_parallaxDisplacement.y * height };
+
+    if (!camera.projection.isPerspective) {
+	const glm::vec3 origin = root->origin->value->getVec3 ();
+	const glm::vec3& eye = camera.configuration.eye;
+	offset.x += (origin.x - width / 2.0f - eye.x) * amount * depth.x;
+	offset.y += (origin.y - height / 2.0f - eye.y) * amount * depth.y;
+    }
+
+    return offset;
+}
 
 const glm::vec2* CScene::getParallaxPosition () const { return &this->m_parallaxPosition; }
 

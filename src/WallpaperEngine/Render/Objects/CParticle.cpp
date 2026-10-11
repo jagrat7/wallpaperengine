@@ -1704,6 +1704,8 @@ void CParticle::setupOperators () {
 	    func = createVortexOperator (*op->as<VortexOperator> ());
 	} else if (op->is<ControlPointAttractOperator> ()) {
 	    func = createControlPointAttractOperator (*op->as<ControlPointAttractOperator> ());
+	} else if (op->is<CollisionPlaneOperator> ()) {
+	    func = createCollisionPlaneOperator (*op->as<CollisionPlaneOperator> ());
 	} else if (op->is<OscillateAlphaOperator> ()) {
 	    func = createOscillateAlphaOperator (*op->as<OscillateAlphaOperator> ());
 	} else if (op->is<OscillateSizeOperator> ()) {
@@ -2219,6 +2221,43 @@ OperatorFunc CParticle::createControlPointAttractOperator (const ControlPointAtt
     };
 }
 
+OperatorFunc CParticle::createCollisionPlaneOperator (const CollisionPlaneOperator& op) {
+    if ((op.flags & 1) != 0 || !op.behavior.empty ()) {
+	return [] (std::vector<ParticleInstance>&, uint32_t, const std::vector<ControlPointData>&, float, float) { };
+    }
+
+    DynamicValue* planeValue = op.plane->value.get ();
+    DynamicValue* distanceValue = op.distance->value.get ();
+    DynamicValue* bounceValue = op.bounceFactor->value.get ();
+
+    return
+	[planeValue, distanceValue, bounceValue] (
+	    std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&, float, float
+	) {
+	    glm::vec3 normal = planeValue->getVec3 ();
+	    const float length = glm::length (normal);
+	    if (length <= 0.0f) {
+		return;
+	    }
+	    normal /= length;
+	    normal.y = -normal.y;
+	    const float distance = distanceValue->getFloat ();
+	    const float restitution = -1.0f - bounceValue->getFloat ();
+
+	    for (uint32_t i = 0; i < count; i++) {
+		auto& p = particles[i];
+		if (!p.alive) {
+		    continue;
+		}
+		const float side = glm::dot (p.position, normal);
+		if (side < distance) {
+		    p.position -= (side - distance) * normal;
+		    p.velocity += restitution * glm::dot (p.velocity, normal) * normal;
+		}
+	    }
+	};
+}
+
 OperatorFunc CParticle::createOscillateAlphaOperator (const OscillateAlphaOperator& op) {
     DynamicValue* freqMinValue = op.frequencyMin->value.get ();
     DynamicValue* freqMaxValue = op.frequencyMax->value.get ();
@@ -2619,15 +2658,8 @@ void CParticle::applyParallaxToModelMatrix (glm::mat4& matrix) const {
 	return;
     }
 
-    const float parallaxAmount = getScene ().getScene ().camera.parallax.amount->value->getFloat ();
-    const glm::vec2 depth = m_particle.parallaxDepth->value->getVec2 ();
-    const glm::vec2* displacement = getScene ().getParallaxDisplacement ();
-    const glm::vec3 parallaxOffset {
-	-depth.x * parallaxAmount * displacement->x * static_cast<float> (getScene ().getWidth ()),
-	depth.y * parallaxAmount * displacement->y * static_cast<float> (getScene ().getHeight ()),
-	0.0f,
-    };
-    matrix = glm::translate (matrix, parallaxOffset);
+    const glm::vec2 offset = getScene ().parallaxOffset (m_particle);
+    matrix = glm::translate (matrix, glm::vec3 (offset, 0.0f));
 }
 
 void CParticle::updateParticleViewProjection () {
@@ -2921,11 +2953,12 @@ void CParticle::renderSprites () {
 
     logParticleBuffer (
 	this->getParticle ().name, getId (), false, true,
-	static_cast<uint64_t> (m_spriteVertexCount) * SPRITE_FLOATS_PER_VERTEX * sizeof (float), m_particleCount, m_maxParticles
+	static_cast<uint64_t> (m_spriteVertexCount) * SPRITE_FLOATS_PER_VERTEX * sizeof (float), m_particleCount,
+	m_maxParticles
     );
     logParticleBuffer (
-	this->getParticle ().name, getId (), false, false, static_cast<uint64_t> (m_activeIndexCount) * sizeof (uint32_t),
-	m_particleCount, m_maxParticles
+	this->getParticle ().name, getId (), false, false,
+	static_cast<uint64_t> (m_activeIndexCount) * sizeof (uint32_t), m_particleCount, m_maxParticles
     );
 
     // Update matrices and uniform data

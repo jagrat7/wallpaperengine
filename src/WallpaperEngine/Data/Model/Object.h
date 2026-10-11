@@ -449,6 +449,22 @@ public:
     UserSettingUniquePtr threshold;
 };
 
+class CollisionPlaneOperator : public ParticleOperatorBase {
+public:
+    CollisionPlaneOperator (
+	int controlPoint, int flags, std::string behavior, UserSettingUniquePtr plane, UserSettingUniquePtr distance,
+	UserSettingUniquePtr bounceFactor
+    ) :
+	controlPoint (controlPoint), flags (flags), behavior (std::move (behavior)), plane (std::move (plane)),
+	distance (std::move (distance)), bounceFactor (std::move (bounceFactor)) { }
+    int controlPoint;
+    int flags;
+    std::string behavior;
+    UserSettingUniquePtr plane;
+    UserSettingUniquePtr distance;
+    UserSettingUniquePtr bounceFactor;
+};
+
 class OscillateAlphaOperator : public ParticleOperatorBase {
 public:
     OscillateAlphaOperator (

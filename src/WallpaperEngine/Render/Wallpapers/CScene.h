@@ -112,6 +112,8 @@ public:
     const glm::vec2* getMousePositionNormalized () const;
     const glm::vec2* getParallaxDisplacement () const;
     const glm::vec2* getParallaxPosition () const;
+    /** Camera parallax translation for an object, taken from its root ancestor's origin and depth. */
+    [[nodiscard]] glm::vec2 parallaxOffset (const Object& object) const;
 
     [[nodiscard]] const std::vector<CObject*>& getObjectsByRenderOrder () const;
     [[nodiscard]] const CObject* getObject (int id) const;

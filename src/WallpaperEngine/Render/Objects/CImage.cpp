@@ -1378,16 +1378,10 @@ void CImage::updateScreenSpacePosition () {
     float lweParY = 0.0f;
     if (this->getScene ().getScene ().camera.parallax.enabled
 	&& !this->getScene ().getContext ().getApp ().getContext ().settings.mouse.disableparallax) {
-	const float parallaxAmount = this->getScene ().getScene ().camera.parallax.amount->value->getFloat ();
-	const glm::vec2 depth = this->getImage ().parallaxDepth->value->getVec2 ();
-	const glm::vec2* displacement = this->getScene ().getParallaxDisplacement ();
-	const float x
-	    = -depth.x * parallaxAmount * displacement->x * static_cast<float> (this->getScene ().getWidth ());
-	const float y
-	    = depth.y * parallaxAmount * displacement->y * static_cast<float> (this->getScene ().getHeight ());
-	mvp = glm::translate (mvp, { x, y, 0.0f });
-	lweParX = x;
-	lweParY = y;
+	const glm::vec2 offset = this->getScene ().parallaxOffset (this->getImage ());
+	mvp = glm::translate (mvp, { offset.x, offset.y, 0.0f });
+	lweParX = offset.x;
+	lweParY = offset.y;
     }
 
     mvp = mvp * rotModel;
