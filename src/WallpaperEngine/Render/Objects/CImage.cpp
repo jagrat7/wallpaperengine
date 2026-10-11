@@ -1291,7 +1291,7 @@ void CImage::applyShapeGeometry (const ResolvedTransform& transform) {
 
     glm::vec3 corners[4];
     for (int i = 0; i < 4; i++) {
-	const glm::vec2 local = sceneH * glm::vec2 (pts[i].x - 0.5f, 0.5f - pts[i].y);
+	const glm::vec2 local = sceneH * glm::vec2 (pts[i].x - 0.5f, 0.5f - pts[i].y) * glm::vec2 (transform.scale);
 	const glm::vec2 world
 	    = glm::vec2 (origin) + glm::vec2 (ca * local.x - sa * local.y, sa * local.x + ca * local.y);
 	// authored y-up world -> our centered, y-flipped scene space (same
