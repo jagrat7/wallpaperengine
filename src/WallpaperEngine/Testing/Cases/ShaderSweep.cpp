@@ -147,6 +147,10 @@ TEST_CASE ("every built-in effect shader variant translates", "[.shadersweep]") 
 		collectCombos (locator.fragmentShader (shaderName), combos);
 
 		std::vector<std::pair<std::string, ComboMap>> variants { { "material combos", base } };
+		// an HDR scene defines HDR for every shader
+		ComboMap hdr = base;
+		hdr["HDR"] = 1;
+		variants.emplace_back ("HDR", hdr);
 
 		for (const auto& [name, values] : combos) {
 		    for (const int value : values) {

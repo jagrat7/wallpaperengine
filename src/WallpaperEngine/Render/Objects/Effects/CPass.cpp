@@ -1021,6 +1021,12 @@ void CPass::setupShaders () {
     this->m_combos.insert_or_assign ("FOG_HEIGHT", fog.heightEnabled ? 1 : 0);
     this->m_combos.insert_or_assign ("FOG_COMPUTED", materialFogEnabled ? 1 : 0);
 
+    // Wallpaper Engine defines HDR for every shader of an HDR scene and leaves it undefined otherwise (0x1401a27e9);
+    // shaders test it with #ifdef, so it's never set to 0
+    if (this->m_renderable.getScene ().isHdrBloom ()) {
+	this->m_combos.insert_or_assign ("HDR", 1);
+    }
+
     // TODO: REVIEW THE SHADER TEXTURES HERE, THE ONES PASSED ON TO THE SHADER SHOULD NOT BE IN THE LIST
     // TODO: USED TO BUILD THE TEXTURES LATER
     // use the combos copied from the pass so it includes the texture format
