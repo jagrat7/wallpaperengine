@@ -15,6 +15,7 @@
 #include <stack>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 #include "GLSLContext.h"
@@ -766,6 +767,38 @@ std::string ShaderUnit::applyFragmentTexCoordCompatibility (std::string source) 
     return source;
 }
 
+namespace {
+// rewritten sources by their whole input, while a scene loads; the bound only matters if nothing forgets them
+std::unordered_map<std::string, std::string> s_compatibilityRewrites;
+constexpr size_t MAX_COMPATIBILITY_REWRITES = 512;
+} // namespace
+
+std::string ShaderUnit::applyCompatibility () const {
+    const std::string& linked = this->m_link != nullptr ? this->m_link->m_preprocessed : std::string ();
+    std::string key;
+    key.reserve (linked.size () + this->m_preprocessed.size () + 24);
+    key += std::to_string (static_cast<int> (this->m_type)) + ':' + std::to_string (linked.size ()) + ':';
+    key += linked;
+    key += this->m_preprocessed;
+
+    if (const auto found = s_compatibilityRewrites.find (key); found != s_compatibilityRewrites.end ()) {
+	return found->second;
+    }
+
+    std::string rewritten = this->applyFragmentTexCoordCompatibility (
+	this->applyTextureResolutionSwizzleCompatibility (this->applyLinkedVaryingCompatibility (this->m_preprocessed))
+    );
+
+    if (s_compatibilityRewrites.size () >= MAX_COMPATIBILITY_REWRITES) {
+	s_compatibilityRewrites.clear ();
+    }
+
+    s_compatibilityRewrites.emplace (std::move (key), rewritten);
+    return rewritten;
+}
+
+void ShaderUnit::forgetCompatibilityRewrites () { s_compatibilityRewrites.clear (); }
+
 void ShaderUnit::parseComboConfiguration (const std::string& content, const int defaultValue) {
     // TODO: SUPPORT REQUIRES SO WE PROPERLY FOLLOW THE REQUIRED CHAIN
     JSON data;
@@ -1122,9 +1155,7 @@ const std::string& ShaderUnit::compile () {
     }
 
     // this should be the rest of the shader
-    this->m_final += this->applyFragmentTexCoordCompatibility (
-	this->applyTextureResolutionSwizzleCompatibility (this->applyLinkedVaryingCompatibility (this->m_preprocessed))
-    );
+    this->m_final += this->applyCompatibility ();
 
     static const char* s_shaderDump = getenv ("LWE_SHADERDUMP_MATCH");
     if (s_shaderDump != nullptr && s_shaderDump[0] != '\0' && this->m_file.find (s_shaderDump) != std::string::npos) {

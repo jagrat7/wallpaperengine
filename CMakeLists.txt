@@ -685,6 +685,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/SceneWalks.cpp
         src/WallpaperEngine/Testing/Cases/EffectStructure.cpp
         src/WallpaperEngine/Testing/Cases/ShaderParameters.cpp
+        src/WallpaperEngine/Testing/Cases/CompatibilityRewrites.cpp
         src/WallpaperEngine/Testing/Cases/ShaderSweep.cpp
         src/WallpaperEngine/Testing/Cases/EngineUniforms.cpp
         src/WallpaperEngine/Testing/Cases/MouseHook.cpp

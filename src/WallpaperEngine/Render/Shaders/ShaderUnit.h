@@ -49,6 +49,10 @@ public:
      * @return The unit's source code already compiled and ready to be used by OpenGL
      */
     [[nodiscard]] const std::string& compile ();
+    /**
+     * Drops the rewritten sources compile keeps while a scene loads, so none outlive the load
+     */
+    static void forgetCompatibilityRewrites ();
 
     /**
      * @return The parameters the shader unit has as input
@@ -127,6 +131,13 @@ private:
      * Adjusts fragment shaders that use wide texture coordinates as vec2 values in Wallpaper Engine effects.
      */
     [[nodiscard]] std::string applyFragmentTexCoordCompatibility (std::string source) const;
+    /**
+     * The three compatibility rewrites above, in order, on this unit's preprocessed source. They read only the unit's
+     * type, its preprocessed source and the linked unit's, so the result is kept per input until
+     * forgetCompatibilityRewrites: a scene compiles the same unit once per particle system or layer that uses it, and
+     * the regex scans of a whole shader are most of a scene's load time
+     */
+    [[nodiscard]] std::string applyCompatibility () const;
 
     /**
      * Parses a COMBO value to add the proper define to the code

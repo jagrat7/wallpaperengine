@@ -18,6 +18,7 @@
 #include "WallpaperEngine/Render/Drivers/Output/OutputViewport.h"
 #include "WallpaperEngine/Render/LoadQuality.h"
 #include "WallpaperEngine/Render/MipResidency.h"
+#include "WallpaperEngine/Render/Shaders/ShaderUnit.h"
 #include "WallpaperEngine/Render/Utils/WorkPool.h"
 
 #include <algorithm>
@@ -357,6 +358,7 @@ CScene::CScene (
 	}
     }
 
+    Shaders::ShaderUnit::forgetCompatibilityRewrites ();
     this->reportPoolHighWater ();
 }
 
