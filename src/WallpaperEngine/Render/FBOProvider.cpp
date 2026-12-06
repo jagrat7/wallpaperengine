@@ -52,13 +52,18 @@ void logAllocation (const std::string& name, const TextureFormat format, const f
 FBOProvider::FBOProvider (const FBOProvider* parent) : m_parent (parent) { }
 
 std::shared_ptr<CFBO> FBOProvider::create (const FBO& base, uint32_t flags, const glm::vec2 size) {
-    logAllocation (base.name, TextureFormat_ARGB8888, size.x / base.scale, size.y / base.scale);
+    const glm::vec2 fboSize = base.size.has_value () ? glm::vec2 (*base.size) : size / base.scale;
+
+    if (base.repeat) {
+	flags &= ~(TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder);
+    }
+
+    logAllocation (base.name, TextureFormat_ARGB8888, fboSize.x, fboSize.y);
 
     return this->m_fbos[base.name] = std::make_shared<CFBO> (
 	       base.name,
 	       // TODO: PROPERLY DETERMINE FBO FORMAT BASED ON THE STRING
-	       TextureFormat_ARGB8888, flags, base.scale, size.x / base.scale, size.y / base.scale, size.x / base.scale,
-	       size.y / base.scale
+	       TextureFormat_ARGB8888, flags, base.scale, fboSize.x, fboSize.y, fboSize.x, fboSize.y
 	   );
 }
 

@@ -3,6 +3,8 @@
 #include <optional>
 #include <string>
 
+#include <glm/vec2.hpp>
+
 #include "Types.h"
 
 namespace WallpaperEngine::Data::Model {
@@ -13,6 +15,10 @@ struct FBO {
     std::string format;
     float scale;
     bool unique;
+    /** A fixed size in pixels, instead of the image's size divided by scale */
+    std::optional<glm::uvec2> size;
+    /** Sampling past the edges wraps around instead of clamping */
+    bool repeat;
 };
 
 struct EffectPass {

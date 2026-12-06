@@ -108,12 +108,17 @@ std::vector<FBOUniquePtr> EffectParser::parseFBOs (const JSON& it) {
     }
 
     for (const auto& cur : it) {
+	const auto width = cur.optional ("width", 0u);
+	const auto height = cur.optional ("height", 0u);
+
 	result.push_back (
 	    std::make_unique<FBO> (FBO {
 		.name = cur.require<std::string> ("name", "FBO must have a name"),
 		.format = cur.optional<std::string> ("format", "rgba8888"),
 		.scale = cur.optional ("scale", 1.0f),
 		.unique = cur.optional ("unique", false),
+		.size = width > 0 && height > 0 ? std::optional (glm::uvec2 (width, height)) : std::nullopt,
+		.repeat = cur.optional<std::string> ("uvs", "") == "repeat",
 	    })
 	);
     }
