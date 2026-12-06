@@ -44,6 +44,14 @@ public:
     void setModelViewProjectionMatrixInverse (const glm::mat4* projection);
     void setModelMatrix (const glm::mat4* model);
     void setEffectTextureProjectionMatrix (const glm::mat4* projection, const glm::mat4* inverse);
+    /**
+     * g_EffectModelMatrix, g_EffectModelViewProjectionMatrix and its inverse for a pass that draws to an effect
+     * FBO instead of the scene. Set after the pass matrices: setting those makes the effect matrices follow them,
+     * which is what the last pass uses
+     */
+    void setEffectModelMatrices (
+	const glm::mat4* model, const glm::mat4* modelViewProjection, const glm::mat4* modelViewProjectionInverse
+    );
     void setViewProjectionMatrix (const glm::mat4* viewProjection);
     void setScreenViewProjectionMatrix (const glm::mat4* vp) { this->m_lweScreenVP = vp; }
     void setClassicLocalFrame (bool localFrame) { this->m_classicLocalFrame = localFrame; }
@@ -248,6 +256,9 @@ private:
     // renderables without a layer transform keep identity
     const glm::mat4* m_effectTextureProjectionMatrix = &IDENTITY_MATRIX;
     const glm::mat4* m_effectTextureProjectionMatrixInverse = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectModelMatrix = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectModelViewProjectionMatrix = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectModelViewProjectionMatrixInverse = &IDENTITY_MATRIX;
 
     /**
      * Contains the final map of textures to be used

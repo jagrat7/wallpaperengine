@@ -922,13 +922,26 @@ void CPass::setPreviousInput (std::shared_ptr<const TextureProvider> input) {
 
 void CPass::setModelViewProjectionMatrix (const glm::mat4* projection) {
     this->m_modelViewProjectionMatrix = projection;
+    this->m_effectModelViewProjectionMatrix = projection;
 }
 
 void CPass::setModelViewProjectionMatrixInverse (const glm::mat4* projection) {
     this->m_modelViewProjectionMatrixInverse = projection;
+    this->m_effectModelViewProjectionMatrixInverse = projection;
 }
 
-void CPass::setModelMatrix (const glm::mat4* model) { this->m_modelMatrix = model; }
+void CPass::setModelMatrix (const glm::mat4* model) {
+    this->m_modelMatrix = model;
+    this->m_effectModelMatrix = model;
+}
+
+void CPass::setEffectModelMatrices (
+    const glm::mat4* model, const glm::mat4* modelViewProjection, const glm::mat4* modelViewProjectionInverse
+) {
+    this->m_effectModelMatrix = model;
+    this->m_effectModelViewProjectionMatrix = modelViewProjection;
+    this->m_effectModelViewProjectionMatrixInverse = modelViewProjectionInverse;
+}
 
 void CPass::setEffectTextureProjectionMatrix (const glm::mat4* projection, const glm::mat4* inverse) {
     this->m_effectTextureProjectionMatrix = projection;
@@ -1460,9 +1473,10 @@ void CPass::setupUniforms () {
     // add model-view-projection matrix
     this->addUniform ("g_ModelViewProjectionMatrixInverse", &this->m_modelViewProjectionMatrixInverse);
     this->addUniform ("g_ModelViewProjectionMatrix", &this->m_modelViewProjectionMatrix);
-    this->addUniform ("g_EffectModelViewProjectionMatrix", &this->m_modelViewProjectionMatrix);
+    this->addUniform ("g_EffectModelViewProjectionMatrix", &this->m_effectModelViewProjectionMatrix);
+    this->addUniform ("g_EffectModelViewProjectionMatrixInverse", &this->m_effectModelViewProjectionMatrixInverse);
     this->addUniform ("g_ModelMatrix", &this->m_modelMatrix);
-    this->addUniform ("g_EffectModelMatrix", &this->m_modelMatrix);
+    this->addUniform ("g_EffectModelMatrix", &this->m_effectModelMatrix);
     this->addUniform ("g_NormalModelMatrix", glm::identity<glm::mat3> ());
     this->addUniform ("g_ViewProjectionMatrix", &this->m_viewProjectionMatrix);
     this->addUniform (

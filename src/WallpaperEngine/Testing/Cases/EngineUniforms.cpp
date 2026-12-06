@@ -110,3 +110,45 @@ TEST_CASE ("an empty texture slot reads as 2x2, so a mask's uv scale stays 1 ins
     CHECK (r.z / r.x == 1.0f);
     CHECK (r.w / r.y == 1.0f);
 }
+
+TEST_CASE ("an intermediate pass's effect matrices put each texel where the last pass draws it", "[uniforms]") {
+    const glm::vec4 rect = layerRect ({ 1200, 400 }, { 600, 300 });
+    const glm::mat4 mvp = rotated (screenProjection (), rect, 0.5f);
+    const glm::mat4 quadToScene = EngineUniforms::effectQuadToScene (rect);
+    // the first pass draws image-local vertices, 0..size, through CImage's copy projection
+    const glm::mat4 copyProjection = glm::ortho (0.0f, 600.0f, 0.0f, 300.0f);
+
+    for (const glm::vec2 uv : { glm::vec2 (0.0f, 0.0f), glm::vec2 (1.0f, 1.0f), glm::vec2 (0.9f, 0.2f), glm::vec2 (0.25f, 0.8f) }) {
+	// the last pass draws texcoord (u, v) at this scene position
+	const glm::vec4 scene { rect.x + uv.x * (rect.z - rect.x), rect.w + uv.y * (rect.y - rect.w), 0.0f, 1.0f };
+	// an intermediate pass's quad holds texcoord (u, v) at (2u - 1, 2v - 1)
+	const glm::vec4 quad { uv.x * 2 - 1, uv.y * 2 - 1, 0.0f, 1.0f };
+	const glm::vec4 local { uv.x * 600.0f, uv.y * 300.0f, 0.0f, 1.0f };
+
+	const glm::vec4 world = quadToScene * quad;
+	CHECK_THAT (world.x, WithinAbs (scene.x, 1e-2f));
+	CHECK_THAT (world.y, WithinAbs (scene.y, 1e-2f));
+
+	const glm::vec4 expected = mvp * scene;
+	for (const glm::vec4 clip : { mvp * quadToScene * quad, mvp * quadToScene * copyProjection * local }) {
+	    CHECK_THAT (clip.x / clip.w, WithinAbs (expected.x / expected.w, kEps));
+	    CHECK_THAT (clip.y / clip.w, WithinAbs (expected.y / expected.w, kEps));
+	}
+    }
+}
+
+TEST_CASE ("an intermediate pass's effect model-view-projection is the texture projection", "[uniforms]") {
+    // Wallpaper Engine gives a pass that draws to an effect FBO the same matrix for both (0x1401e8030); ours
+    // differ only by the y flips of our quad and our scene framebuffer
+    const glm::vec4 rect = layerRect ({ 300, 250 }, { 400, 200 });
+    const glm::mat4 mvp = rotated (screenProjection (), rect, -0.3f);
+    const glm::mat4 flip = glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f });
+    const glm::mat4 effectMvp = flip * mvp * EngineUniforms::effectQuadToScene (rect) * flip;
+    const glm::mat4 textureProjection = EngineUniforms::textureProjection (mvp, rect);
+
+    for (int c = 0; c < 4; c++) {
+	for (int r = 0; r < 4; r++) {
+	    CHECK_THAT (effectMvp[c][r], WithinAbs (textureProjection[c][r], kEps));
+	}
+    }
+}
