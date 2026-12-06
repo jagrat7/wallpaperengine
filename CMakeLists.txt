@@ -656,8 +656,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/TexcacheMeta.cpp
         src/WallpaperEngine/Testing/Cases/InstrumentRegistry.cpp
         src/WallpaperEngine/Testing/Cases/CommandSocket.cpp
-        src/WallpaperEngine/Testing/Cases/LaneState.cpp
-        src/WallpaperEngine/Testing/Cases/LaneHistory.cpp
+        src/WallpaperEngine/Testing/Cases/ShowRecord.cpp
         src/WallpaperEngine/Testing/Cases/ClampOutput.cpp
         src/WallpaperEngine/Testing/Cases/LoadQuality.cpp
         src/WallpaperEngine/Testing/Cases/Config.cpp
@@ -665,7 +664,6 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/StatePaths.cpp
         src/WallpaperEngine/Testing/Cases/MirrorOwner.cpp
         src/WallpaperEngine/Testing/Cases/FitWindow.cpp
-        src/WallpaperEngine/Testing/Cases/Schedule.cpp
         src/WallpaperEngine/Testing/Cases/CommandDispatcher.cpp
         src/WallpaperEngine/Testing/Cases/FlagValues.cpp
         src/WallpaperEngine/Testing/Cases/ArgvFlags.cpp

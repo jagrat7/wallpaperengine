@@ -95,11 +95,6 @@ TEST_CASE ("show quality args are validated like scaling and clamp", "[dispatche
     const auto showWithRes = CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":"1","res":"sharpfx"}})");
     CHECK_FALSE (showWithRes.command.has_value ());
     CHECK (showWithRes.errorResponse == CommandDispatcher::failure (1, resRefused));
-    const auto entryWithRes = CommandDispatcher::parse (
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"default","entries":[{"id":"1","res":"sharpfx"}]}})"
-    );
-    CHECK_FALSE (entryWithRes.command.has_value ());
-    CHECK (entryWithRes.errorResponse == CommandDispatcher::failure (1, "entry 1: " + resRefused));
 
     const std::string bad[] = {
 	R"({"id":1,"cmd":"show","args":{"id":"1","texcomp":"yes"}})",
@@ -324,49 +319,14 @@ TEST_CASE ("the show verb takes automatic only as a boolean", "[dispatcher]") {
     }
 }
 
-TEST_CASE ("next and prev take automatic only as a boolean", "[dispatcher]") {
-    const std::string good[] = {
-	R"({"id":1,"cmd":"next","args":{"automatic":true}})",
-	R"({"id":1,"cmd":"next","args":{"automatic":false}})",
-	R"({"id":1,"cmd":"prev","args":{"automatic":true}})",
-	R"({"id":1,"cmd":"prev","args":{"automatic":false}})",
-    };
-
-    for (const auto& line : good) {
-	INFO ("input: " << line);
-	const auto outcome = CommandDispatcher::parse (line);
-	REQUIRE (outcome.command.has_value ());
-	CHECK (outcome.command->args["automatic"].is_boolean ());
-    }
-
-    const std::string bad[] = {
-	R"({"id":4,"cmd":"next","args":{"automatic":"yes"}})",
-	R"({"id":4,"cmd":"prev","args":{"automatic":"yes"}})",
-    };
-
-    for (const auto& line : bad) {
-	INFO ("input: " << line);
-	const auto outcome = CommandDispatcher::parse (line);
-	CHECK_FALSE (outcome.command.has_value ());
-	const auto response = json::parse (outcome.errorResponse, nullptr, false);
-	CHECK (response.is_object ());
-	CHECK (response.dump () == R"({"error":"args.automatic must be a boolean","id":4,"ok":false})");
-    }
-}
-
 TEST_CASE ("fit window args are validated on show and set-fit", "[dispatcher]") {
     const std::string good[] = {
 	R"({"id":1,"cmd":"show","args":{"id":"1","fit":{"zoom":1.0,"pan_x":0,"pan_y":0}}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","fit":{"zoom":2,"pan_x":-1,"pan_y":1}}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","fit":{}}})",
 	R"({"id":1,"cmd":"set-fit","args":{"zoom":1.5}})",
-	R"({"id":1,"cmd":"set-fit","args":{"lane":"all","pan_x":0.25,"pan_y":-0.25}})",
-	R"({"id":1,"cmd":"set-fit","args":{"layer":"wallpaper","zoom":1.5}})",
-	R"({"id":1,"cmd":"set-fit","args":{"layer":"lane","pan_y":1}})",
-	R"({"id":1,"cmd":"set-fit","args":{"layer":"wallpaper","id":"1958937446","zoom":1.5}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":true,"entries":[{"at":"08:00","playlist":"day"},{"at":"20:00","playlist":"night"}]}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":false,"entries":[]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","playlist":"party","manual":true}]}})",
+	R"({"id":1,"cmd":"set-fit","args":{"pan_x":0.25,"pan_y":-0.25}})",
+	R"({"id":1,"cmd":"set-fit","args":{"id":"1958937446","zoom":1.5}})",
     };
 
     for (const auto& line : good) {
@@ -382,20 +342,10 @@ TEST_CASE ("fit window args are validated on show and set-fit", "[dispatcher]") 
 	R"({"id":1,"cmd":"show","args":{"id":"1","fit":{"pan_x":1.5}}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","fit":{"pan_y":-1.5}}})",
 	R"({"id":1,"cmd":"set-fit","args":{}})",
-	R"({"id":1,"cmd":"set-fit","args":{"lane":"all"}})",
-	R"({"id":1,"cmd":"set-fit","args":{"lane":7,"zoom":1.5}})",
+	R"({"id":1,"cmd":"set-fit","args":{"id":"1958937446"}})",
 	R"({"id":1,"cmd":"set-fit","args":{"zoom":3}})",
 	R"({"id":1,"cmd":"set-fit","args":{"pan_x":"left"}})",
-	R"({"id":1,"cmd":"set-fit","args":{"layer":"scene","zoom":1.5}})",
-	R"({"id":1,"cmd":"set-fit","args":{"layer":2,"zoom":1.5}})",
-	R"({"id":1,"cmd":"set-fit","args":{"layer":"wallpaper","id":"../x","zoom":1.5}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"entries":[]}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":true,"entries":[{"at":"08:00","playlist":"day"}]}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":true,"entries":[{"at":"8:00","playlist":"day"},{"at":"20:00","playlist":"night"}]}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":true,"entries":[{"at":"24:00","playlist":"day"},{"at":"20:00","playlist":"night"}]}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":true,"entries":[{"at":"08:00","playlist":"../day"},{"at":"20:00","playlist":"night"}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","manual":"yes"}]}})",
-	R"({"id":1,"cmd":"schedule-set","args":{"enabled":true,"entries":[{"at":"08:00","playlist":"day"},{"at":"08:00","playlist":"night"}]}})",
+	R"({"id":1,"cmd":"set-fit","args":{"id":"../x","zoom":1.5}})",
     };
 
     for (const auto& line : bad) {
@@ -404,18 +354,13 @@ TEST_CASE ("fit window args are validated on show and set-fit", "[dispatcher]") 
     }
 }
 
-TEST_CASE ("rotation and transport verbs are validated", "[dispatcher]") {
+TEST_CASE ("output, playback and policy verbs are validated", "[dispatcher]") {
     const std::string good[] = {
-	R"({"id":1,"cmd":"next"})",
-	R"({"id":1,"cmd":"prev"})",
 	R"({"id":1,"cmd":"ping"})",
 	R"({"id":1,"cmd":"pause"})",
 	R"({"id":1,"cmd":"resume"})",
 	R"({"id":1,"cmd":"release-outputs"})",
 	R"({"id":1,"cmd":"acquire-outputs"})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[]}})", // clears the set
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[{"id":"123","ui_id":"p9","cc":[1,1,1,0]}],)"
-	R"("interval_s":900,"order":"shuffle","avoid_repeat":true,"enabled":true,"label":"chill"}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","ui_id":"preset-oled-black"}})",
 	R"({"id":1,"cmd":"set-fullscreen","args":{"behavior":"off"}})",
 	R"({"id":1,"cmd":"set-fullscreen","args":{"behavior":"pause"}})",
@@ -423,7 +368,6 @@ TEST_CASE ("rotation and transport verbs are validated", "[dispatcher]") {
 	R"({"id":1,"cmd":"show","args":{"id":"1","fullscreen_behavior":"stop"}})",
 	// the leg-A boolean alias and the three-state value may both ride one show
 	R"({"id":1,"cmd":"show","args":{"id":"1","fullscreen_pause":true,"fullscreen_behavior":"off"}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[{"id":"123","fullscreen_behavior":"pause"}]}})",
 	R"({"id":1,"cmd":"set-fps","args":{"fps":1}})",
 	R"({"id":1,"cmd":"set-fps","args":{"fps":480}})",
 	R"({"id":1,"cmd":"set-parallax","args":{"enabled":false}})",
@@ -442,14 +386,6 @@ TEST_CASE ("rotation and transport verbs are validated", "[dispatcher]") {
     }
 
     const std::string bad[] = {
-	R"({"id":1,"cmd":"rotate-set"})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":"nope"}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[{"ui_id":"x"}]}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[{"id":"../etc"}]}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[{"id":"1","volume":900}]}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[],"interval_s":5}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[],"order":"alphabetical"}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[],"enabled":"yes"}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","ui_id":42}})",
 	R"({"id":1,"cmd":"set-fullscreen"})",
 	R"({"id":1,"cmd":"set-fullscreen","args":{}})",
@@ -457,7 +393,6 @@ TEST_CASE ("rotation and transport verbs are validated", "[dispatcher]") {
 	R"({"id":1,"cmd":"set-fullscreen","args":{"behavior":true}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","fullscreen_behavior":"halt"}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","fullscreen_behavior":false}})",
-	R"({"id":1,"cmd":"rotate-set","args":{"entries":[{"id":"1","fullscreen_behavior":"nope"}]}})",
 	// LIVE globals: each handler indexes its arg directly, so absence must be caught here
 	R"({"id":1,"cmd":"set-fps"})",
 	R"({"id":1,"cmd":"set-fps","args":{"fps":0}})",
@@ -486,53 +421,12 @@ TEST_CASE ("rotation and transport verbs are validated", "[dispatcher]") {
     }
 }
 
-TEST_CASE ("playlist and lane verbs are validated", "[dispatcher]") {
-    const std::string good[] = {
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"default","entries":[]}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"chill","entries":[{"id":"123","ui_id":"p9"}],)"
-	R"("interval_s":900,"order":"static","avoid_repeat":false,"label":"Chill"}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"big","entries":[{"id":"1"}],"part":2,"of":3}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"big","entries":[{"id":"1"}],"of":2}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all"}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","playlist":"chill","enabled":true,)"
-	R"("group":[{"make":"LG","model":"27GP950","serial":"1","name":"DP-2"}],"fit":{"zoom":1.5,"pan_x":0.2}}]}})",
-	R"({"id":1,"cmd":"next","args":{"lane":"all"}})",
-	R"({"id":1,"cmd":"show","args":{"id":"1","lane":"all"}})",
-    };
-
-    for (const auto& line : good) {
-	INFO ("input: " << line);
-	CHECK (CommandDispatcher::parse (line).command.has_value ());
-    }
-
-    const std::string bad[] = {
-	R"({"id":1,"cmd":"playlist-set"})",
-	R"({"id":1,"cmd":"playlist-set","args":{"entries":[]}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"../x","entries":[]}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":"nope"}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[{"ui_id":"x"}]}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[],"avoid_repeat":"yes"}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[],"part":2}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[],"part":3,"of":2}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[],"part":0,"of":2}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[],"order":"alphabetical"}})",
-	R"({"id":1,"cmd":"playlist-set","args":{"slug":"a","entries":[],"interval_s":5}})",
-	R"({"id":1,"cmd":"lanes-set"})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"playlist":"x"}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","playlist":"../x"}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","enabled":"yes"}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","group":"DP-2"}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","fit":{"zoom":"big"}}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","fit":{"zoom":3}}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","fit":{"pan_x":-2}}]}})",
-	R"({"id":1,"cmd":"lanes-set","args":{"lanes":[{"id":"all","fit":7}]}})",
-	R"({"id":1,"cmd":"next","args":{"lane":"../x"}})",
-    };
-
-    for (const auto& line : bad) {
-	INFO ("input: " << line);
-	CHECK_FALSE (CommandDispatcher::parse (line).command.has_value ());
+TEST_CASE ("the removed playlist and lane verbs are unknown commands", "[dispatcher]") {
+    for (const std::string verb : { "rotate-set", "playlist-set", "lanes-set", "schedule-set", "next", "prev" }) {
+	INFO ("verb: " << verb);
+	const auto outcome = CommandDispatcher::parse (R"({"id":9,"cmd":")" + verb + R"(","args":{}})");
+	REQUIRE_FALSE (outcome.command.has_value ());
+	CHECK (json::parse (outcome.errorResponse)["error"] == "unknown command: " + verb);
     }
 }
 

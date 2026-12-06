@@ -119,15 +119,6 @@ Settings parseArgv (const std::vector<std::string>& extra) {
     context.loadSettingsFromArgv ();
     return context.settings;
 }
-
-struct TempTree {
-    std::filesystem::path root;
-
-    ~TempTree () {
-	std::error_code ignored;
-	std::filesystem::remove_all (root, ignored);
-    }
-};
 } // namespace
 
 TEST_CASE ("each engine settings flag with a valid value stores its value and text with source flag", "[argv]") {
@@ -278,31 +269,6 @@ TEST_CASE ("every added flag name has the same effect as the name it joins", "[a
 	CAPTURE (row.existing, row.added);
 	row.check (parseArgv (row.existing));
 	row.check (parseArgv (row.added));
-    }
-}
-
-TEST_CASE ("--steamplaylist loads a config.json playlist the way --playlist does", "[argv]") {
-    const std::string assets = std::filesystem::temp_directory_path ().string ();
-    const TempTree home { std::filesystem::temp_directory_path () / ("lwe-argv-home-" + std::to_string (getpid ())) };
-    const auto item = home.root / "item";
-    const auto wallpaperEngine = home.root / ".steam/steam/steamapps/common/wallpaper_engine";
-
-    std::filesystem::create_directories (wallpaperEngine);
-    std::filesystem::create_directories (item);
-    std::ofstream (wallpaperEngine / "config.json")
-	<< R"({"steamuser": {"general": {"playlists": [{"name": "argvlist", "items": [")" << item.string ()
-	<< R"("]}]}}})";
-
-    EnvGuard homeVariable ("HOME");
-    setenv ("HOME", home.root.c_str (), 1);
-
-    for (const char* name : { "--playlist", "--steamplaylist" }) {
-	CAPTURE (name);
-	const auto settings = parseArgv ({ "--assets-dir", assets, name, "argvlist" });
-	REQUIRE (settings.general.defaultPlaylist.has_value ());
-	CHECK (settings.general.defaultPlaylist->name == "argvlist");
-	CHECK (settings.general.defaultPlaylist->items == std::vector<std::filesystem::path> { item });
-	CHECK (settings.general.defaultBackground == item);
     }
 }
 

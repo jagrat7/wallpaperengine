@@ -43,10 +43,6 @@ TEST_CASE ("the engine help text starts with the usage line", "[help]") {
     CHECK_THAT (std::string (engineHelpText ()), StartsWith ("Usage: linux-wallpaperengine [options] [wallpaper]"));
 }
 
-TEST_CASE ("the engine help text keeps the literal the panel's developer view looks for", "[help]") {
-    CHECK_THAT (std::string (engineHelpText ()), ContainsSubstring ("--api-socket"));
-}
-
 TEST_CASE ("the engine help text names every spelling the parser registers", "[help]") {
     const std::string text = engineHelpText ();
 
@@ -65,8 +61,6 @@ TEST_CASE ("the engine help text names every spelling the parser registers", "[h
 	     "-b",
 	     "--bg",
 	     "--wallpaper",
-	     "--playlist",
-	     "--steamplaylist",
 	     "--scaling",
 	     "--clamp",
 	     "--edge",
@@ -150,7 +144,6 @@ TEST_CASE ("each entry of the engine help text lists exactly the spellings of it
 	{ "-r", "--screen-root", "--screen" },
 	{ "--screen-span", "--span" },
 	{ "-b", "--bg", "--wallpaper" },
-	{ "--playlist", "--steamplaylist" },
 	{ "--scaling" },
 	{ "--clamp", "--edge" },
 	{ "--layer" },

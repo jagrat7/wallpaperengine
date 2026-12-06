@@ -242,12 +242,6 @@ public:
 nlohmann::json cannedStatus (const std::string& version) {
     return { { "version", version },
 	     { "current", { { "id", "1505438974" }, { "ui_id", "1505438974" }, { "title", "Deep Space" } } },
-	     { "rotation",
-	       { { "enabled", true },
-		 { "label", "All Wallpapers" },
-		 { "order", "sequential" },
-		 { "interval_s", 900 },
-		 { "next_in_s", 422 } } },
 	     { "outputs", { { "state", "live" }, { "reason", "" } } },
 	     { "volume", 15 },
 	     { "speed", 1.0 },
@@ -260,9 +254,8 @@ nlohmann::json cannedStatus (const std::string& version) {
 std::string liveText (const std::string& version) {
     const std::string settings = "settings    volume 15, speed 1, fps 60, mouse on, parallax on, particles on\n";
 
-    return std::string ("on screen   Deep Space (1505438974)\n")
-	+ "playlist    All Wallpapers, sequential, next in 7m 02s\n" + "screens     on\n" + "version     " + version
-	+ "\n" + settings;
+    return std::string ("on screen   Deep Space (1505438974)\n") + "screens     on\n" + "version     " + version + "\n"
+	+ settings;
 }
 
 class ClosingServer {
@@ -390,20 +383,13 @@ TEST_CASE ("lwe reads its own verbs, takes -j anywhere and marks every other ver
     }
 }
 
-TEST_CASE ("lwe status shows what is on screen, the playlist, the screens, the version and the settings", "[lwe]") {
+TEST_CASE ("lwe status shows what is on screen, the screens, the version and the settings", "[lwe]") {
     auto status = cannedStatus ("1.2.0");
-    const std::string head = "on screen   Deep Space (1505438974)\n";
-    const std::string timer = "playlist    All Wallpapers, sequential, next in 7m 02s\n";
     const std::string tail
 	= "version     1.2.0\nsettings    volume 15, speed 1, fps 60, mouse on, parallax on, particles on\n";
 
     SECTION ("live") {
 	CHECK (LweCommand::statusText (status) == liveText ("1.2.0"));
-
-	status["rotation"]["next_in_s"] = 3725;
-	CHECK (LweCommand::statusText (status).find ("next in 1h 02m 05s\n") != std::string::npos);
-	status["rotation"]["next_in_s"] = 42;
-	CHECK (LweCommand::statusText (status).find ("next in 42s\n") != std::string::npos);
     }
 
     SECTION ("released") {
@@ -417,7 +403,7 @@ TEST_CASE ("lwe status shows what is on screen, the playlist, the screens, the v
 	    status["outputs"] = { { "state", "released" }, { "reason", reason } };
 	    CHECK (
 		LweCommand::statusText (status)
-		== "last shown  Deep Space (1505438974)\n" + timer + "screens     " + shown + "\n" + tail
+		== "last shown  Deep Space (1505438974)\nscreens     " + shown + "\n" + tail
 	    );
 	}
     }
@@ -429,18 +415,9 @@ TEST_CASE ("lwe status shows what is on screen, the playlist, the screens, the v
 	CHECK (LweCommand::statusText (status).starts_with ("last shown  1505438974\n"));
     }
 
-    SECTION ("paused") {
-	status["rotation"]["enabled"] = false;
-	CHECK (
-	    LweCommand::statusText (status)
-	    == head + "playlist    All Wallpapers, sequential, paused\nscreens     on\n" + tail
-	);
-    }
-
-    SECTION ("static") {
-	status["rotation"]["order"] = "static";
-	status["rotation"]["next_in_s"] = -1;
-	CHECK (LweCommand::statusText (status) == head + "playlist    All Wallpapers, static\nscreens     on\n" + tail);
+    SECTION ("a status from an engine that still reports rotation prints no playlist line") {
+	status["rotation"] = { { "enabled", true }, { "label", "All Wallpapers" }, { "next_in_s", 422 } };
+	CHECK (LweCommand::statusText (status) == liveText ("1.2.0"));
     }
 
     SECTION ("no version field") {
@@ -450,19 +427,15 @@ TEST_CASE ("lwe status shows what is on screen, the playlist, the screens, the v
 
     SECTION ("control characters") {
 	status["current"]["title"] = "Deep\x1b]52;c;ZWNobyBoaQ==\x07 Space";
-	status["rotation"]["label"] = "All\x7fWallpapers\x1f";
 	CHECK (
 	    LweCommand::statusText (status)
-	    == "on screen   Deep?]52;c;ZWNobyBoaQ==? Space (1505438974)\n"
-	       "playlist    All?Wallpapers?, sequential, next in 7m 02s\nscreens     on\n"
-		+ tail
+	    == "on screen   Deep?]52;c;ZWNobyBoaQ==? Space (1505438974)\nscreens     on\n" + tail
 	);
 
 	status["current"]["title"] = std::string ("D") + "\xc3\xa9" + "j" + "\xc3\xa0" + " vu";
 	CHECK (LweCommand::statusText (status).starts_with ("on screen   D\xc3\xa9j\xc3\xa0 vu (1505438974)\n"));
     }
 }
-
 TEST_CASE ("a running engine with another version gets the restart line", "[lwe]") {
     auto status = cannedStatus ("1.2.0");
 
