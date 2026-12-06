@@ -27,42 +27,6 @@ AMD CPU running CachyOS with Hyprland. Brief verification was done on a VM runni
 CachyOS with KDE Plasma. The engine was briefly checked for portability using the AMD
 iGPU successfully.
 
-## What it looks like
-
-The library, with the engine live on the desktop behind it. The status strip is
-real: 75 wallpapers indexed, a 4K scene playing at the capped 30 FPS, 364 MB of
-VRAM.
-
-![the library grid](docs/images/library-grid.png)
-
-Texture compression at import. The wizard measures the scene and offers the
-real numbers before it touches anything - here, 239 MB of raw textures down to
-59 MB of BC7.
-
-![the compression wizard](docs/images/compression-wizard.png)
-
-Per-scene editing: the knobs the scene author exposed, per-object exclusion for
-every object in the scene, and the engine's own tuning rail.
-
-![the editor](docs/images/editor.png)
-
-Fourteen themes, defaulting to true-black OLED.
-
-![the theme picker](docs/images/theme-picker.png)
-
-The Quick Panel floats over whatever you are doing - global controls and the
-running scene's own properties, one click away from anywhere in the window. Light themes
-are real, not an afterthought.
-
-![the quick panel on a light theme](docs/images/quick-panel-light.png)
-
-The repository is a pair that ships together:
-
-- the engine (this directory) - the wallpaper renderer and its daemon
-- [`lwe-ui/`](lwe-ui/) - the control panel, a PySide6/QML app split into a small
-  tray process and a full window that starts on demand, driving the engine
-  through its command API
-
 [`ARCHITECTURE.md`](ARCHITECTURE.md) explains the machine: how the pieces fit, why
 the design went this way, and where to start reading.
 [`docs/FORK-MAP.md`](docs/FORK-MAP.md) is the per-capability reference behind it,
@@ -104,15 +68,15 @@ now look right, and the ones that do not are how the work continues.
   service. Chromium (CEF) is spawned only when a web wallpaper is actually in use
   and torn down to zero when it is not.
 - A daemon mode with a Unix-socket command API: switch wallpapers, query status,
-  pause, drive rotation, and change settings live without restarting anything.
-- The daemon owns its own state: current wallpaper, rotation set, and playback
+  pause, and change settings live without restarting anything. Choosing what to
+  show and when is the client's job; the engine has no playlists of its own.
+- The daemon owns its own state: the wallpaper on screen and the playback
   settings persist to disk and restore on boot, so a service restart is
   invisible and no client has to babysit the engine. A crash-loop guard boots
   it idle when the last two boots each died within 60 seconds of starting, and
-  then holds every automatic wallpaper change (the playlist timer, the schedule
-  and the panel's own re-shows) until you show a wallpaper, step to the next or
-  previous one, or pick a playlist. Until then lwe's other commands print a note
-  saying so, and `lwe status --json` reports `"restore_refused": true`.
+  then holds every `show` a client marks `"automatic": true` until a plain
+  `show` puts a wallpaper up. Until then the `status` reply (and
+  `lwe status --json`) reports `"restore_refused": true`.
 - Live property reload, a fullscreen-app policy handled by the engine itself
   (keep playing, pause, or free the outputs until the fullscreen window closes;
   stop frees the outputs only on the Wayland desktop and pauses elsewhere), and a
@@ -129,24 +93,6 @@ now look right, and the ones that do not are how the work continues.
   never other files on your disk, and the engine service runs in a folder of its
   own under `$XDG_RUNTIME_DIR`.
 
-## The control panel (lwe-ui)
-
-The engine's daemon API is the center of the architecture, and `lwe-ui/` is its
-main client: a control panel that runs as a small tray process plus a full
-window opened on demand, so closing the panel returns its memory while the
-quick actions stay a right-click away. Library browsing,
-rotation playlists, per-wallpaper settings (scaling, color correction,
-animation speed, scene properties), a global frame-rate cap, Workshop import with a bench-test wizard,
-theming, and a developer view exposing the engine's debug instruments.
-
-Engine > Advanced and the editor have two sliders, Render resolution limit and
-Effect resolution limit, that cap the size scenes and their effect layers are
-drawn at, from Off (no limit) to 2.00 times your screen; 1.00 renders at your
-screen's resolution.
-
-The panel is installed by `install.sh` along with the engine. See
-[`lwe-ui/README.md`](lwe-ui/README.md) for details.
-
 ## Installing
 
 ```
@@ -156,8 +102,8 @@ bash install.sh
 ```
 
 `install.sh` installs the dependencies through pacman, builds the engine, and
-puts the panel in its own virtualenv. It prints what it is doing at each step and
-lets pacman ask before installing anything.
+links it into `~/.local/bin`. It prints what it is doing at each step and lets
+pacman ask before installing anything.
 
 Scope, stated plainly: the project is x86-64 only, and it has been tested on
 CachyOS under Hyprland and KDE Plasma. Other Arch-family systems should work.
@@ -166,7 +112,8 @@ adapt the dependency list from upstream's README and use the manual steps below.
 
 ## Uninstalling
 
-If you enabled the engine service from the panel, stop it first:
+If you run the engine as the systemd user service `lwe-engine.service`, stop it
+first:
 
 ```
 systemctl --user disable --now lwe-engine.service
@@ -177,15 +124,18 @@ Everything else lives under your home directory:
 
 ```
 rm -f ~/.local/bin/linux-wallpaperengine ~/.local/bin/lwe ~/.local/bin/lwe-web-service
-rm -f ~/.local/bin/lwe_bc7enc ~/.local/bin/lwe-ui
-rm -rf ~/.local/lib/lwe-engine ~/.local/share/lwe-ui
-rm -f ~/.local/share/applications/lwe-ui.desktop
+rm -f ~/.local/bin/lwe_bc7enc
+rm -rf ~/.local/lib/lwe-engine
 rm -rf ~/.config/lwe ~/.local/state/lwe ~/.local/share/lwe
-rm -f ~/.config/autostart/lwe-ui.desktop
 ```
 
+An install from before the control panel was removed also left
+`~/.local/bin/lwe-ui`, `~/.local/share/lwe-ui`,
+`~/.local/share/applications/lwe-ui.desktop` and
+`~/.config/autostart/lwe-ui.desktop`; delete them too.
+
 The `rm -rf ~/.config/lwe ~/.local/state/lwe ~/.local/share/lwe` line removes
-your settings, playlists, backups and the texture cache; skip it if you plan to
+your settings, saved state, backups and the texture cache; skip it if you plan to
 reinstall. The packages pacman installed are ordinary system
 packages and stay; remove them with pacman if nothing else uses them.
 
@@ -194,14 +144,6 @@ packages and stay; remove them with pacman if nothing else uses them.
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 make -C build -j$(nproc)
-```
-
-Arch's system Python refuses direct installs, so the panel wants a virtualenv.
-Reusing the system Qt bindings keeps it from downloading a second copy of Qt:
-
-```
-python -m venv --system-site-packages ~/.local/share/lwe-ui/venv
-~/.local/share/lwe-ui/venv/bin/python -m pip install ./lwe-ui
 ```
 
 The configure step downloads the matching CEF binary distribution (large, one
@@ -232,77 +174,48 @@ Three notes for source builds:
 
 ## Using LWE from the command line
 
-The panel's everyday work can also be done from a shell, without its window.
 `install.sh` links the engine into `~/.local/bin` a second time as `lwe`, and
-under that name it is a command: `lwe status`, `lwe off`, `lwe on` and
-`lwe --version` are answered by the engine itself, and every other command is
-handed to the panel's command entry, which runs without a window and changes the
-same files the window does. lwe and the panel must come from one build, which
-`bash install.sh` installs together.
-
-The engine itself runs as the systemd user service `lwe-engine.service`, so no
-window has to stay open. `lwe service` shows its state, `lwe service start`,
-`stop` and `restart` run it, and `lwe service autostart on|off` sets whether it
-starts with your desktop session.
-
-The command reference is built into each release, so it always matches the
-build you run:
-
-- `lwe help` lists every command and the everyday settings.
-- `lwe help <command>` explains one command or setting.
-- `lwe help --all` lists every setting with its values, its default and the
-  names it is saved under, including the engine variable, for example
-  `LWE_SSFACTOR` for `resclamp`.
-- `lwe help files` lists the files you can edit by hand; run `lwe reload` after
-  editing them.
-- `lwe help --debug` lists the unsupported debugging switches.
-- `lwe --help`, `lwe -h` and `lwe --h` print the same list as `lwe help`.
+under that name it answers four commands about a running daemon: `lwe status`,
+`lwe off`, `lwe on` and `lwe --version`. Anything else is refused with exit
+code 3.
 
 `lwe status` prints what is on screen (labeled "last shown" while the screens
-are off), the playlist with its order and timer, whether the screens are on and,
-when they are off, why, the running engine's version, and a line of settings.
+are off), whether the screens are on and, when they are off, why, the running
+engine's version, and a line of settings. `lwe status --json` prints the
+daemon's full `status` reply.
 
 ### A blurry wallpaper at your screen size
 
-Two limits cap the size scenes are drawn at: resclamp limits the whole scene,
-and effectclamp its glow and blur layers. Each value is a share of your screen's
-resolution. 1.0, the default, is 100%, your screen's resolution, and 2.0 is
-200%. Values below 1 lower it toward 0 and trade away quality quickly. 0 turns
-the limit off: nothing is capped, and the scene renders at its own full size.
-The panel's sliders run from 0 to 2.00; the lwe command accepts values up to 4.
+Two limits cap the size scenes are drawn at: `--resclamp` limits the whole
+scene, and `--effectclamp` its glow and blur layers. Each value is a share of
+your screen's resolution. 1.0, the default, is 100%, your screen's resolution,
+and 2.0 is 200%. Values below 1 lower it toward 0 and trade away quality
+quickly. 0 turns the limit off: nothing is capped, and the scene renders at its
+own full size. Both accept values up to 4.
 
 A scene made for a bigger canvas can look soft under the default limit. To turn
-both limits off:
-
-```
-lwe resclamp 0
-lwe effectclamp 0
-lwe service restart
-```
-
-In the panel, set Render resolution limit and Effect resolution limit on
-Settings > Engine > Advanced to Off. For an engine started without lwe, set
-`LWE_SSFACTOR=0` and `LWE_CLAMPCOMPOSITES=0` in its environment.
+both limits off, start the engine with `--resclamp 0 --effectclamp 0`, or set
+`LWE_SSFACTOR=0` and `LWE_CLAMPCOMPOSITES=0` in its environment. A `show`
+command can also carry its own `ssfactor` and `clampcomposites` for one
+wallpaper.
 
 ## Driving the engine from a shell
 
-The panel is optional. The daemon speaks one JSON object per line over
+The daemon speaks one JSON object per line over
 `$XDG_RUNTIME_DIR/lwe/engine.sock`, and anything that can write to a Unix socket
 can drive it:
 
 ```
 { printf '{"id":1,"cmd":"status"}\n'; sleep 1; } | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/lwe/engine.sock"
 { printf '{"id":2,"cmd":"show","args":{"id":"1311951951"}}\n'; sleep 5; } | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/lwe/engine.sock"
-{ printf '{"id":3,"cmd":"next"}\n'; sleep 1; } | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/lwe/engine.sock"
 ```
 
 Replies come back as JSON lines with the same `id`; long commands answer
 `accepted` first and `done` when the swap finishes. Hold the connection open
 until the reply arrives: the engine drops a client as soon as it closes its
-write half, so a bare `printf | socat` runs the command but reads nothing back. Every state-changing command,
-and every scheduled rotation advance, is persisted by the engine itself, so a
-rotation set up from the shell survives crashes and restarts with no client
-running, and comes back on the wallpaper that was actually up. The full verb list with every
+write half, so a bare `printf | socat` runs the command but reads nothing back. Every state-changing command
+is persisted by the engine itself, so the wallpaper and settings set from the
+shell survive crashes and restarts with no client running. The full verb list with every
 argument and bound is in [`docs/FORK-MAP.md`](docs/FORK-MAP.md) chapters 1 and
 8; the wire schema is documented in `src/WallpaperEngine/Api/CommandDispatcher.h`.
 
@@ -322,12 +235,12 @@ and whether it came from a flag, the environment or the default.
 |---|---|---|---|---|
 | `--resclamp` | `LWE_SSFACTOR` | a number up to 4; 0 or below is no cap | 1 | Caps the size a scene is drawn at, as a multiple of your largest screen. Lower saves video memory. It never enlarges anything, and turning it off can remove blur this cap caused. |
 | `--effectclamp` | `LWE_CLAMPCOMPOSITES` | a number up to 4; 0 or below is no cap | 1 | The same cap for glow, blur and the other effect layers, set on its own. |
-| `--texturecache` | `LWE_TEXCOMP` | on or off | on | Uses the compressed textures the panel builds; off loads the originals and deletes nothing. |
+| `--texturecache` | `LWE_TEXCOMP` | on or off | on | Uses the compressed textures built at import; off loads the originals and deletes nothing. |
 | `--texturedetail` | `LWE_TEXDETAIL` | auto or full | auto | auto loads smaller textures when your screen does not need the full size; full always loads everything. |
 | `--videodecode` | `LWE_HWDEC` | software or auto | software | How video wallpapers are decoded; auto uses the graphics card when it can. |
 | `--color` | `LWE_CC` | "brightness contrast saturation hue" | "1 1 1 0" | The color correction every wallpaper starts with. The flag takes the hue in degrees; the variable takes radians. |
 | `--speed` | `LWE_TIMESCALE` | a number from 0 to 10 | 1 | How fast scene animation runs; 0 freezes it. |
-| `--watchdog` | `LWE_DEADMAN` | whole seconds, or a whole number with s, m or h, up to 24h; 0 is off | 300 | Once the panel or another client has pinged the engine, if the engine then draws nothing and hears nothing for this long, it frees your screens (on the Wayland desktop; elsewhere it only logs). It restarts nothing. |
+| `--watchdog` | `LWE_DEADMAN` | whole seconds, or a whole number with s, m or h, up to 24h; 0 is off | 300 | Once a client has pinged the engine, if the engine then draws nothing and hears nothing for this long, it frees your screens (on the Wayland desktop; elsewhere it only logs). It restarts nothing. |
 | `--lightdimming` | `LWE_CLASSICK` | 0.01 to 1000 | 16 | Overall brightness of the lights inside scenes; higher is dimmer. |
 | `--lightfalloff` | `LWE_CLASSICEXP` | 0.5 to 6 | 2 | How quickly scene lights fade with distance. |
 | `--audiogain` | `LWE_AUDIOGAIN` | 0.1 to 20 | 1 | How strongly wallpapers react to sound. |
@@ -339,17 +252,17 @@ decimal point and an exponent such as 1e3 are fine, but not hex, inf or nan, and
 -0 means 0.
 
 Good to know:
-- The panel's service passes its own settings to the engine, so when the panel
-  runs the engine, change these in the panel. The flags are for an engine you
-  start yourself: from a shell, a compositor config or your own unit.
+- A client that starts the engine passes its own settings, so change them in
+  that client. The flags are for an engine you start yourself: from a shell, a
+  compositor config or your own unit.
 - The variables keep their old forms: `LWE_CC` takes the hue in radians,
   `LWE_DEADMAN` plain seconds, `LWE_TIMESCALE` any speed up to 20, and
   `LWE_HWDEC` any of mpv's hardware decoding modes.
 - With `--daemon`, a saved state brings back light dimming, light falloff and
   sound strength right after launch and shows the wallpaper that was on screen,
   with its own speed and color or else these flags' values. A wallpaper on the
-  command line (`--wallpaper`, alone or after `--screen` or `--span`, or
-  `--steamplaylist` after `--screen`) skips the saved state. The `config` block
+  command line (`--wallpaper`, alone or after `--screen` or `--span`) skips the
+  saved state. The `config` block
   shows the flags' values. Two engines started with different `--socket` paths
   still share one saved state; give each its own `XDG_STATE_HOME`.
 - A `show` command that carries its own caps or texture choices keeps them for
@@ -363,7 +276,7 @@ linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --resclamp 0 --textur
 
 ### Plainer flag names
 
-Every flag keeps its old spelling. Fifteen also have a plainer name. Both
+Every flag keeps its old spelling. Fourteen also have a plainer name. Both
 spellings are the same flag, so giving both for a flag that can appear only once
 is refused.
 
@@ -372,7 +285,6 @@ is refused.
 | `--screen` | `-r`, `--screen-root` |
 | `--span` | `--screen-span` |
 | `--wallpaper` | `-b`, `--bg` |
-| `--steamplaylist` | `--playlist` |
 | `--edge` | `--clamp` |
 | `--mute` | `-s`, `--silent` |
 | `--no-automute` | `--noautomute` |
@@ -458,5 +370,4 @@ README explaining how to use it.
 
 ## License
 
-GPLv3, same as upstream. See LICENSE. The `lwe-ui/` control panel is separately
-MIT-licensed; see `lwe-ui/pyproject.toml`.
+GPLv3, same as upstream. See LICENSE.

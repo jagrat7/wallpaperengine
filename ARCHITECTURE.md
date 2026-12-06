@@ -22,24 +22,23 @@ This fork turns that into a small system of cooperating processes:
 
 ```
 ┌────────────────────┐  ┌─────────────────────────────────────────┐
-│  lwe  (shell)      │  │  lwe-ui  (control panel, PySide6/QML)   │
-│  the engine binary │  │  small tray process + on-demand window; │
-│  by name: status,  │  │  manages its systemd unit                │
-│  off, on itself;   │  └───────────────┬─────────────────────────┘
-│  other verbs via   │                  │ JSON lines over Unix socket
-│  lwe-ui --lwe      │                  │ ($XDG_RUNTIME_DIR/lwe/engine.sock)
-└─────────┬──────────┘                  │
+│  lwe  (shell)      │  │  a client (not in this repository):     │
+│  the engine binary │  │  picks what to show and when, owns any  │
+│  by name: status,  │  │  playlist, runs the engine              │
+│  off, on, version  │  └───────────────┬─────────────────────────┘
+└─────────┬──────────┘                  │ JSON lines over Unix socket
+          │                             │ ($XDG_RUNTIME_DIR/lwe/engine.sock)
           ▼                             ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
 │  linux-wallpaperengine  (the engine; one process, one thread owns the    │
 │  loop, a worker pool simulates particles inside the frame)               │
 │                                                                          │
 │  - daemon mode: boots with surfaces up, restores its own persisted       │
-│    state (wallpaper, rotation, settings), or waits idle for work         │
-│  - command API: 30 verbs, strictly validated, id-correlated replies      │
+│    state (wallpaper, settings), or waits idle for work                   │
+│  - command API: 24 verbs, strictly validated, id-correlated replies      │
 │  - renders scenes/video into offscreen FBOs, presents to layer surfaces  │
-│  - owns all GL, all wallpaper state, the rotation engine, fullscreen     │
-│    policy, the running-apps rule, and the VRAM residency machinery       │
+│  - owns all GL, all wallpaper state, the fullscreen policy, the          │
+│    running-apps rule, and the VRAM residency machinery                   │
 └───────────────┬──────────────────────────────────────────────────────────┘
                 │ spawns on first web wallpaper (posix_spawn, hardened)
                 ▼
@@ -124,8 +123,7 @@ frame counter advances only when a scene rendered and is what `status` reports a
 `frames` (WaylandOpenGLDriver.cpp::getFrameCounter).
 
 At the top of every loop pass, before rendering, the app services its control surface
-(`WallpaperApplication::show()` at WallpaperApplication.cpp::show): the property-reload check, pending socket commands, the rotation
-tick, the deadman tick, the fullscreen-gate tick, the running-apps poll, and the
+(`WallpaperApplication::show()` at WallpaperApplication.cpp::show): the property-reload check, pending socket commands, the deadman tick, the fullscreen-gate tick, the running-apps poll, and the
 crash-guard's survived mark. **Commands are answered even while paused, released, or
 parked** - that is the whole point of the architecture. The paused pass is the one
 that does not poll: it sleeps for a quarter second
@@ -152,11 +150,10 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   `{"id": int, "cmd": verb, "args": {...}}`. Every verb and argument is validated
   before any handler runs (`Api/CommandDispatcher.cpp::parse`); nesting depth is pre-capped
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
-  `[A-Za-z0-9_-]{1,64}`, so no wire input can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId). The 30 verbs
+  `[A-Za-z0-9_-]{1,64}`, so no wire input can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId). The 24 verbs
   and their argument contracts are tabulated in docs/FORK-MAP.md chapters 1 and 8.
 
-Replies follow an **accepted-then-done** pattern: long commands (`show`, `next`,
-`prev`) ack immediately and send `done`/`failure` with the same id when the
+Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the
 multi-second work finishes, so a client can tell "never heard you" from "working on
 it" (schema comment, `CommandDispatcher.h::Command::Api`).
 
@@ -173,9 +170,8 @@ verbs both override), and exempts the launch from the "at least one background"
 requirement. A daemon boot registers every screen's layer surface with an **empty
 path** (`--screen-root` with no wallpaper), so outputs exist and the loop runs.
 
-The daemon then restores its own state. Every mutating verb - and every successful
-scheduled rotation advance - persists the durable state (current show with args,
-the rotation set, pause, fps, volume, toggles, policies) to
+The daemon then restores its own state. Every mutating verb persists the durable
+state (the current show with its args, pause, fps, volume, toggles, policies) to
 `$XDG_STATE_HOME/lwe/engine/engine-state.json` via temp+rename, and an idle daemon boot
 replays it through the same core paths a client `show` takes
 (`persistRuntimeState` WallpaperApplication.cpp::persistRuntimeState, `restoreRuntimeState` WallpaperApplication.cpp::restoreRuntimeState). A crash or restart
@@ -183,10 +179,10 @@ therefore comes back on the wallpaper that was actually on screen. A restart is 
 without any client connected. A crash-loop guard tracks boot survival in
 `boot-history.json`: when the last two boots died within 60 seconds of starting,
 restore is refused and the engine boots idle, naming the re-arm path in its log. It then
-holds its automatic wallpaper changes, the lane timer, the schedule and any show, next or
-prev marked automatic, and reports `restore_refused` in status, until a show, next or prev
-without that mark, or a playlist switch marked manual, succeeds
-(`Application/BootGuard.cpp::release`).
+holds any `show` marked `"automatic": true` and reports `restore_refused` in status, until
+a `show` without that mark succeeds (`Application/BootGuard.cpp::release`). A state file
+written by an older build that still carries lane, playlist or schedule fields loads; those
+fields are ignored and dropped at the next write.
 systemd starts the engine at graphical-session; no client needs to exist.
 
 `--api-socket` alone gives you the socket with a normal (wallpapered) boot.
@@ -206,23 +202,16 @@ project first, then invokes `applyShowCore`
    rebuild (`rebuildForCurrentBackgrounds`, WallpaperApplication.cpp::rebuildForCurrentBackgrounds).
 4. On any exception, restore the 14 snapshotted previous settings and rebuild the old
    set (WallpaperApplication.cpp::applyShowCore). A failed show never leaves a half-applied state.
-5. On success, push the previous show onto a 100-deep history deque (this is what
-   `prev` pops) and stamp the current show with the client's opaque `ui_id`, which
-   survives engine-driven advances so the panel can tell "the tile the user clicked"
-   apart from "the base wallpaper".
+5. On success, record the show as the current one (`m_current`: id, args, and the
+   client's opaque `ui_id`, which `status` echoes back so a client can match the
+   wallpaper on screen to its own item).
 
-### 2.5 Rotation
+### 2.5 What to show next is the client's call
 
-`rotate-set` replaces the whole playlist atomically; each entry carries the full
-per-show vocabulary. The engine then owns the schedule: sequential, shuffle (full
-permutation before reshuffle) and static, with random accepted as another name for shuffle, and `avoid_repeat` re-rolls against the
-current display id. Disabling freezes the countdown: re-pushing an unchanged disabled
-set preserves the remaining time (a changed set freezes at the full interval), and
-re-enabling the same set resumes where it froze via a backdated clock
-(`apiRotateSet`, WallpaperApplication.cpp::apiRotateSet; the transition logic at WallpaperApplication.cpp::applyRotateSet; tick at
-WallpaperApplication.cpp::tickApiRotation). The next pick is pre-drawn so `status` can name it. A manual `show`
-restarts the countdown. One scheduler, always: the panel pushes sets but never
-schedules.
+The engine has no playlists, rotation timer, schedule or history. It shows one
+wallpaper at a time, the last `show` it was given, and a client that wants a
+playlist sends the next `show` itself. `set-fit` changes the zoom and pan of the
+wallpaper on screen and is saved with its show args.
 
 ### 2.6 Output lifecycle: release / acquire / deadman / fullscreen-stop / app rule
 
@@ -239,7 +228,7 @@ Fullscreen, AppCondition }`, `WallpaperApplication.h::ReleaseReason`):
   stop for `LWE_DEADMAN` seconds (default 300), outputs release themselves where the
   driver can release them (the Wayland desktop; elsewhere the engine logs that once per
   stall and does nothing more): the orphan
-  reflex for "the panel died, don't burn GPU forever" (`tickDeadman`, WallpaperApplication.cpp::tickDeadman).
+  reflex for "the client died, don't burn GPU forever" (`tickDeadman`, WallpaperApplication.cpp::tickDeadman).
   A ping under a Deadman hold re-acquires; under a Verb hold it does not.
 - **Fullscreen stop** - when the live policy is `stop` and a relevant fullscreen app
   appears, outputs shed; they re-acquire the moment it clears (`tickFullscreenGate`,
@@ -280,13 +269,12 @@ any `LWE_TEXDETAIL` other than auto opts out;
 keyed by sha256 of the source's format, image type and every stored level, after the
 container's LZ4 wrapping is reversed and before any image decode (`uploadFromTexcache`, `CTexture.cpp::uploadFromTexcache`;
 the encoder shim is `tools/texcomp/lwe_bc7enc.cpp`, x86-64 only via ispc; the cache
-producer is the panel's import wizard and `lwe compress`; an entry the reader cannot
+is produced by the client at import; an entry the reader cannot
 match to its source, or one without encoding revision 2 and key version 2, loads raw,
 `Render/TexcacheMeta.cpp::acceptTexcacheMeta`). And the full-reclaim path is not pause at all:
 it is `stop` - on the Wayland desktop the fullscreen/app-condition policies release the
 outputs (section 2.6; elsewhere stop pauses),
-and the panel's master switch stops the engine service outright
-(`lwe-ui/src/lwe_ui/models.py::setMaster`, section 4).
+and a client can stop the engine process outright.
 
 ---
 
@@ -338,104 +326,28 @@ generated service runs the engine and the web service in their own runtime folde
 
 ---
 
-## 4. The control panel
+## 4. Clients
 
-`lwe-ui/` is entirely fork-new (upstream has no UI). A PySide6 control panel, a
-QML-free resident tray process plus an on-demand QML window, whose job
-is to be the daemon API's reference client and the system's owner:
-
-- It **generates and manages** `~/.config/systemd/user/lwe-engine.service` and the
-  engine's env file (`engine/daemon_unit.py`), reconciling drift at every start. The
-  restart-class engine settings live there, among them the resolution cap as two saved numbers,
-  `SSFACTOR` for the scene and `CLAMPCOMPOSITES` for the effect buffers (`Render resolution limit`
-  and `Effect resolution limit` on Engine > Advanced, sliders from Off to 2.00 whose chip takes a
-  typed value from 0 to 2 or off), each at most 4 with 0 or below off; a 1 writes no line, the
-  engine's default. A settings file that lacks a number, or holds one that is not finite, reads it from
-  its three-state `RENDER_RESOLUTION` word: everything clamped is 1 and 1, composites exempt 1 and 0,
-  and off 0 and 0.
-  The engine reads the file only at service start, so each restart-class row on Engine >
-  Advanced carries a restart verb while the running engine reports in its status another value than it
-  would read from the file on that row's keys (the layer, which status does not report, from its process
-  environment; a value given as a launch flag never counts); one tap restarts the service in place for
-  every row that is pending.
-  Per wallpaper, the scene editor's `Quality and memory` rule sets the two clamp numbers
-  (`Render resolution limit` and `Effect resolution limit`, the same sliders, showing Global while
-  the wallpaper inherits) and the texture
-  compression and detail switches; a chosen value rides the show and the engine resolves it at
-  scene load, an absent one inherits the engine's launch value (the flag when given, else the
-  environment), and in a wallpaper file that carries a `RENDER_RESOLUTION` word a clamp with no
-  line of its own sends the number that word stands for (Global there writes a `KEY=` marker,
-  which inherits).
-- It **writes overrides sparsely**: a per-wallpaper conf carries only what the user set or
-  the wallpaper declares; a present key pins, an absent key inherits the global, so a
-  default shipped later reaches every wallpaper that never chose otherwise.
-- It **backs up through its schemas**: a `.lwebackup` is one zip with a manifest, and a
-  restore loads every entry through the current schema and the same migrations a normal
-  load applies, rather than copying files, so a backup survives keys added, removed or
-  renamed between builds. Which stores travel is declared by the stores themselves and
-  collected in one registry, with every remaining config file named alongside the reason it
-  stays behind, so a store that forgets a file its writers produce, or a storage module
-  that writes and declares nothing, fails the ownership test instead of shipping. The
-  manifest carries each store's schema, so a later build can read what this one held.
-  Before a restore writes anything it exports the configuration as this build reads it,
-  kept under the state dir with the newest five, and refuses with the file named if any
-  store cannot be read; an import that fails after that export keeps it as the way back,
-  named in `recovery.json`, and later imports take no new snapshot until one succeeds.
-- It **answers the shell**. The engine binary run under the name `lwe` answers --version
-  itself and status, off and on over the socket, and hands every other command to the panel's
-  command entry (`lwe-ui --lwe`), which runs without Qt, refuses a sender from another
-  build, and changes the same stores as the window. Every writer, window, tray or command,
-  takes that store's lock and changes only its own line, so two writers at once never undo
-  each other.
-- It **logs to files as it runs**: the state dir is a tree with one real-time log per
-  subsystem under `logs/` (panel, developer exhibits, bench; the engine and CEF logs join
-  from the engine side), so a crash leaves a full trail on disk without the panel's console.
-- It **scales itself** through Qt, not through its own pixels: the `Interface scale`
-  setting (75..150 percent) becomes Qt's startup scale factor at bootstrap, so the QML
-  stays in logical pixels and a change applies at the next launch.
-- It **drives the verbs**: `show` with fully resolved per-wallpaper args, `rotate-set`
-  on every playlist change, `set-*` for live dials, `ping`+`status` every 2 seconds -
-  which doubles as the deadman heartbeat. Policy is pushed whole on first sight of an
-  engine and once to each engine the panel has not served yet (a new pid, or the same
-  pid from another boot or with another start). Every re-show the panel sends on its
-  own is marked automatic; while an engine's crash-loop guard has refused its restore,
-  the engine holds those re-shows and its own rotation and schedule until the user
-  shows a wallpaper, steps to the next or previous one, or picks a playlist. The panel
-  keeps no brake state: it sends every setting as configured, and a re-show the engine
-  held counts as suppressed, not as a failure.
-- It **owns the library workflow**: browse/search, playlists, per-wallpaper editor
-  (autosaving, presence-as-setness conf model), a bench that test-renders new workshop
-  items on a throwaway windowed engine beside the desktop engine, and an import
-  wizard that by default requires a human verdict
-  before an item becomes rotation-eligible; turning off `REVIEW_REQUIRED`
-  (`lwe-ui/src/lwe_ui/constants.py::REVIEW_REQUIRED`) lands items automatically.
-- It **carries the Developer view** (`lwe-ui/src/lwe_ui/dev.py`): two windowed exhibit
-  slots for A/B runs of any engine build beside the desktop engine, per-slot feature
-  toggles that map one to one onto the engine's environment switches, an isolator, and one
-  console that holds the session's exhibit output and the daemon journal (5,000 lines,
-  every read kept whole, raw lines on copy) with the last run's residue per slot.
-- Display policy lives in the engine, not the panel: the fullscreen gate and the
-  running-apps condition are both engine-side detectors (see section 2), configured by
-  the panel via `set-fullscreen`, `set-fullscreen-ignore`, and `set-app-conditions`.
-  There are no UI-side watcher processes.
-- The GUI thread never forks or blocks. Periodic samples, service queries, and the
-  bench and import work run on worker threads and report back through signals
-  (`lwe-ui/src/lwe_ui/models.py::engineStatsLast` is the read-only face of one).
-
-Its durable settings/playlist/per-wallpaper state is shell-sourceable KEY=value files
-under `~/.config/lwe/` (Tier A); the same directory also carries JSON state (meta,
-discover, theme) and `tags.csv`. The full layout is in docs/FORK-MAP.md chapter 9.
+The engine ships no control panel. Everything a client does goes through the command
+socket: it starts the engine (for example as a systemd user service or a child
+process), sends `show` with fully resolved per-wallpaper args, pushes policy with
+`set-fullscreen`, `set-fullscreen-ignore` and `set-app-conditions`, and polls
+`ping`+`status`, which doubles as the deadman heartbeat. Playlists, the library and
+per-wallpaper settings belong to the client. The engine binary run under the name
+`lwe` is the only client in this repository: it answers `--version` itself and
+`status`, `off` and `on` over the socket, and refuses anything else
+(`Application/LweCommand.cpp`).
 
 ---
 
 ## 5. Three flows worth tracing in the code
 
-**A click on a wallpaper tile (daemon era).**
-`models.py showNow` -> `api_client.show` with resolved args -> socket ->
+**A client shows a wallpaper (daemon era).**
+client sends `show` with resolved args -> socket ->
 `WallpaperApplication.processApiRequests` (the per-pass drain point), which loops
 `CommandServer.drain` -> `CommandDispatcher.parse` (validates) -> `handleApiCommand` ->
-ack `accepted` -> `applyShowCore` (args, rebuild, rollback on failure, history push) ->
-`done` -> panel updates Now Playing from the next `status` poll. Anchors in section 2.2-2.4.
+ack `accepted` -> `applyShowCore` (args, rebuild, rollback on failure, record as
+current) -> `done` -> the client sees the new `current` in the next `status` poll. Anchors in section 2.2-2.4.
 
 **A web wallpaper frame.**
 CEF paints offscreen in the service -> `RenderHandler` copies into the shm back slot ->
@@ -451,8 +363,8 @@ surfaces are destroyed - the desktop goes from full scene VRAM to nothing, and t
 socket still answers while released. Game exits -> detector clears -> outputs
 re-acquire and the wallpaper rebuilds. (With policy = `pause`, or `stop` on a driver
 that cannot release its surfaces, the scene merely freezes and keeps its allocations.
-The outermost option is the panel stopping
-`lwe-engine.service` entirely.) Anchors in section 2.6.
+The outermost option is the client stopping
+the engine entirely.) Anchors in section 2.6.
 
 ---
 
@@ -462,7 +374,7 @@ The outermost option is the panel stopping
 |---|---|
 | `src/WallpaperEngine/Api/` | **new** - command socket transport + validation |
 | `src/WallpaperEngine/WebHelper/` | **new** - protocol, shm frames, spawn gate, client/server |
-| `src/WallpaperEngine/Application/` | app context (flags/settings), WallpaperApplication: all daemon handlers, rotation, lifecycle |
+| `src/WallpaperEngine/Application/` | app context (flags/settings), WallpaperApplication: all daemon handlers, lifecycle |
 | `src/WallpaperEngine/Render/` | scenes, textures, FBOs, camera, drivers; **new**: MipResidency, OverlayLabel |
 | `src/WallpaperEngine/Render/Objects/` | renderables; **new**: CModel, CLight, PuppetModel |
 | `src/WallpaperEngine/Render/Shaders/` | GLSL assembly incl. the generated LightingV1 module |
@@ -473,7 +385,6 @@ The outermost option is the panel stopping
 | `src/WallpaperEngine/Testing/Cases/` | Catch2 suite (run `build/output/tests`; ctest is not wired) |
 | `src/web-service-main.cpp`, `src/web-helper-main.cpp` | **new** - binaries owning CEF |
 | `tools/texcomp/`, `tools/web-frame-probe.cpp` | **new** - BC7 encoder shim; web-stack integration probe |
-| `lwe-ui/` | **new** - the control panel (own README, own test suite) |
 
 ---
 
@@ -500,8 +411,7 @@ compiles:
    validation of that exact key. Keep it that way when adding verbs. Content is not
    trusted either: the parsers charge every allocation against a budget
    (`Data/Parsers/TextureParser.cpp::chargeTextureBudget`), refuse counts and offsets
-   that do not fit, read workshop ids as 64-bit everywhere, and the panel renders
-   wallpaper-supplied strings as plain text.
+   that do not fit, and read workshop ids as 64-bit everywhere.
 3. **GL ids are not stable across rebuilds.** Mip-residency expansion
    (`CTexture::expandResidency`) deletes and recreates texture objects, so holders
    must re-query `getTextureID` rather than cache a `GLuint`. The texture registry
@@ -515,15 +425,14 @@ compiles:
    mpv cache/thread caps, `LWE_SSFACTOR`) tune the system. Debug instruments
    (for example `LWE_*DUMP`, `LWE_*PROBE`, `LWE_*STATS`) are development logging; the three meant for runtime
    toggling go through `InstrumentRegistry`, which refuses launch-time-only gates.
-   One caveat when adding one: the panel writes several of these into the engine
-   env file, so the value in force at runtime may have been decided in
-   `lwe-ui/src/lwe_ui/engine/daemon_unit.py` rather than at the getenv site.
-5. **One scheduler, one owner.** Rotation is owned by the engine in the daemon era;
-   the panel pushes sets but never schedules. Output holds stack by reason; a Verb
-   hold cannot be downgraded.
-6. **The panel and engine agree through the socket, not through files** - except the
-   documented config and cache handoffs (`~/.config/lwe/`, the engine-env file, and
-   the texture cache described in section 2.7). If you add
+   One caveat when adding one: a client that starts the engine may set several of
+   these in its environment, so the value in force at runtime may have been decided
+   by the client rather than at the getenv site.
+5. **The engine shows, the client schedules.** The engine has no timer that changes
+   the wallpaper; every change arrives as a `show`. Output holds stack by reason; a
+   Verb hold cannot be downgraded.
+6. **The client and engine agree through the socket, not through files** - except
+   the texture cache described in section 2.7. If you add
    state, decide which side owns it and say so in the verb's contract.
 7. **Whoever acquires, releases.** Pass uniforms and attributes are freed by the
    pass that allocated them (`Render/Objects/Effects/CPass.h::release`), script
@@ -541,8 +450,7 @@ compiles:
 4. `WebHelper/Protocol.h` and `FrameContract.h` - the web stack's two contracts.
 5. `CScene.cpp` ctor (CScene.cpp::LWE_NOBLOOM; the assembly body starts at CScene.cpp::CScene) - how a scene comes
    together (bloom ladder, lights, clamping); then `renderFrame`.
-6. `lwe-ui/src/lwe_ui/api_client.py` - the client side of the socket, small and
-   readable; then `models.py` for how the panel thinks.
+6. `Application/LweCommand.cpp` - the smallest client of the socket.
 
 After that, docs/FORK-MAP.md gets you from any capability name to its code.
 
