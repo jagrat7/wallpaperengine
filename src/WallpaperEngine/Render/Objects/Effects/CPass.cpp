@@ -1,4 +1,5 @@
 #include "CPass.h"
+#include "EngineUniforms.h"
 #include "WallpaperEngine/Logging/StatePaths.h"
 #include <algorithm>
 #include <cmath>
@@ -108,7 +109,7 @@ CPass::CPass (
     Helpers::ContextAware (renderable), m_renderable (renderable), m_fboProvider (std::move (fboProvider)),
     m_pass (pass), m_binds (binds.has_value () ? binds.value ().get () : DEFAULT_BINDS),
     m_override (override.has_value () ? override.value ().get () : DEFAULT_OVERRIDE), m_target (target),
-    m_blendingmode (pass.blending), m_vao (GL_NONE) {
+    m_effectPass (binds.has_value ()), m_blendingmode (pass.blending), m_vao (GL_NONE) {
     this->setupShaders ();
     glGenVertexArrays (1, &m_vao);
 }
@@ -666,7 +667,7 @@ void CPass::setupRenderableUniforms () const {
 	glUniform1f (this->g_BrightnessLocation, this->m_renderable.getBrightness ());
     }
 
-    if (this->g_UserAlphaLocation != -1) {
+    if (this->g_UserAlphaLocation != -1 && EngineUniforms::userAlphaFromLayer (this->m_effectPass)) {
 	glUniform1f (this->g_UserAlphaLocation, this->m_renderable.getUserAlpha ());
     }
 }
@@ -928,6 +929,11 @@ void CPass::setModelViewProjectionMatrixInverse (const glm::mat4* projection) {
 }
 
 void CPass::setModelMatrix (const glm::mat4* model) { this->m_modelMatrix = model; }
+
+void CPass::setEffectTextureProjectionMatrix (const glm::mat4* projection, const glm::mat4* inverse) {
+    this->m_effectTextureProjectionMatrix = projection;
+    this->m_effectTextureProjectionMatrixInverse = inverse;
+}
 
 void CPass::setViewProjectionMatrix (const glm::mat4* viewProjection) { this->m_viewProjectionMatrix = viewProjection; }
 
@@ -1337,9 +1343,10 @@ void CPass::setupTextureUniforms () {
 	this->addUniform ("g_Texture" + std::to_string (unit), unit);
     }
     this->addUniform ("g_TextureReductionScale", 1.0f);
-    this->m_texture0Resolution = texture != nullptr ? *texture->getResolution () : glm::vec4 (1.0f);
+    this->m_texture0Resolution = texture != nullptr ? *texture->getResolution () : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
 
+    bool resolved[EngineUniforms::RESOLUTION_SLOTS] = { true };
     for (const auto& [textureIndex, expectedTexture] : this->m_textures) {
 	std::ostringstream namestream;
 
@@ -1350,6 +1357,15 @@ void CPass::setupTextureUniforms () {
 	    continue;
 	}
 	this->addUniform (namestream.str (), texture->getResolution ());
+	if (textureIndex >= 0 && textureIndex < EngineUniforms::RESOLUTION_SLOTS) {
+	    resolved[textureIndex] = true;
+	}
+    }
+
+    for (int slot = 1; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
+	if (!resolved[slot]) {
+	    this->addUniform ("g_Texture" + std::to_string (slot) + "Resolution", EngineUniforms::EMPTY_TEXTURE_RESOLUTION);
+	}
     }
 
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
@@ -1455,17 +1471,18 @@ void CPass::setupUniforms () {
     this->addUniform ("g_LWEFalloffExp", &g_LweFalloffExp);
     this->addUniform ("g_PointerPosition", scene.getMousePosition ());
     this->addUniform ("g_PointerPositionLast", scene.getMousePositionLast ());
+    this->addUniform ("g_PointerState", scene.getPointerState ());
     this->addUniform ("g_ParallaxPosition", scene.getParallaxPosition ());
-    this->addUniform ("g_EffectTextureProjectionMatrix", glm::mat4 (1.0));
-    this->addUniform ("g_EffectTextureProjectionMatrixInverse", glm::mat4 (1.0));
+    this->addUniform ("g_EffectTextureProjectionMatrix", &this->m_effectTextureProjectionMatrix);
+    this->addUniform ("g_EffectTextureProjectionMatrixInverse", &this->m_effectTextureProjectionMatrixInverse);
     this->addUniform ("g_TexelSize", glm::vec2 (1.0 / scene.getWidth (), 1.0 / scene.getHeight ()));
     this->addUniform ("g_TexelSizeHalf", glm::vec2 (0.5 / scene.getWidth (), 0.5 / scene.getHeight ()));
-    this->addUniform ("g_AudioSpectrum16Left", recorder.audio16, 16);
-    this->addUniform ("g_AudioSpectrum16Right", recorder.audio16, 16);
-    this->addUniform ("g_AudioSpectrum32Left", recorder.audio32, 32);
-    this->addUniform ("g_AudioSpectrum32Right", recorder.audio32, 32);
-    this->addUniform ("g_AudioSpectrum64Left", recorder.audio64, 64);
-    this->addUniform ("g_AudioSpectrum64Right", recorder.audio64, 64);
+    this->addUniform ("g_AudioSpectrum16Left", recorder.audio16Left, 16);
+    this->addUniform ("g_AudioSpectrum16Right", recorder.audio16Right, 16);
+    this->addUniform ("g_AudioSpectrum32Left", recorder.audio32Left, 32);
+    this->addUniform ("g_AudioSpectrum32Right", recorder.audio32Right, 32);
+    this->addUniform ("g_AudioSpectrum64Left", recorder.audio64Left, 64);
+    this->addUniform ("g_AudioSpectrum64Right", recorder.audio64Right, 64);
 }
 
 void CPass::refreshLightStage () {

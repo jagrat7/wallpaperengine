@@ -997,7 +997,8 @@ These three helper/CEF vars reach the helper via inherited `environ` in `posix_s
 | `LWE_OVERLAY_TEXT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_TEXT` | Non-empty string seeds the GL text overlay drawn each frame | off |
 | `LWE_OVERLAY_FONT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_FONT` | Path of the overlay's font face, tried before the built-in DejaVu/Liberation list | built-in list |
 | `LWE_OVERLAY_SIZE` | `Render/OverlayLabel.cpp::LWE_OVERLAY_SIZE` | Heading pixel size at 2160 px viewport height, 8..200; body lines draw at two thirds | 40 |
-| `LWE_MOUSE_POS` | `CScene.cpp::LWE_MOUSE_POS` | `"fx,fy"` pins a synthetic normalized mouse position | off |
+| `LWE_MOUSE_POS` | `CScene.cpp::LWE_MOUSE_POS` | `"fx,fy"` pins the pointer, y down like the mouse drivers, so it reaches `g_PointerPosition` the way live input does | off |
+| `LWE_MOUSE_CLICK` | `CScene.cpp::LWE_MOUSE_CLICK` | `"N"` or `"A-B"` holds the left button on those frames, counted from 1, for `g_PointerState` | off |
 | `LWE_NOOBJVOL` | `Render/Objects/CSound.cpp::LWE_NOOBJVOL` | Ignores authored per-sound volume, plays at 1.0 | authored volume |
 
 **Pure log gates / probes** (all default off; presence enables)

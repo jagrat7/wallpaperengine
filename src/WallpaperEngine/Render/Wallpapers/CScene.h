@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,6 +21,14 @@ using namespace WallpaperEngine::Data::Model;
 
 // "WxH" to a size, {0,0} for anything else; the LWE_CLAMPOUTPUT test override reads through it
 [[nodiscard]] glm::ivec2 parseOutputSize (const char* text);
+
+// "x,y" in [0, 1] of the viewport, y down like a mouse driver's normalized (), to the pointer
+// LWE_MOUSE_POS pins; nothing for anything else
+[[nodiscard]] std::optional<glm::dvec2> parseMousePin (const char* text);
+
+// "N" or "A-B" to the frames, counted from 1, that LWE_MOUSE_CLICK holds the left button down;
+// {0,0} for anything else
+[[nodiscard]] glm::ivec2 parseClickFrames (const char* text);
 
 struct RenderOrder {
     std::vector<int> ids;
@@ -110,6 +119,7 @@ public:
     const glm::vec2* getMousePosition () const;
     const glm::vec2* getMousePositionLast () const;
     const glm::vec2* getMousePositionNormalized () const;
+    const glm::vec4* getPointerState () const;
     const glm::vec2* getParallaxDisplacement () const;
     const glm::vec2* getParallaxPosition () const;
     /** Camera parallax translation for an object, taken from its root ancestor's origin and depth. */
@@ -212,6 +222,9 @@ private:
     glm::vec2 m_mousePosition = {};
     glm::vec2 m_mousePositionLast = {};
     glm::vec2 m_mousePositionNormalized = {};
+    glm::vec4 m_pointerState = {};
+    bool m_pointerDown = false;
+    int m_mouseFrame = 0;
     glm::vec2 m_parallaxDisplacement = {};
     // g_ParallaxPosition semantics: 0.5,0.5 = at-rest center (shader does pos*2-1);
     // an unbound uniform reads 0,0 = pointer pinned to a corner at full amplitude

@@ -43,6 +43,7 @@ public:
     void setModelViewProjectionMatrix (const glm::mat4* projection);
     void setModelViewProjectionMatrixInverse (const glm::mat4* projection);
     void setModelMatrix (const glm::mat4* model);
+    void setEffectTextureProjectionMatrix (const glm::mat4* projection, const glm::mat4* inverse);
     void setViewProjectionMatrix (const glm::mat4* viewProjection);
     void setScreenViewProjectionMatrix (const glm::mat4* vp) { this->m_lweScreenVP = vp; }
     void setClassicLocalFrame (bool localFrame) { this->m_classicLocalFrame = localFrame; }
@@ -231,6 +232,8 @@ private:
     const TextureMap& m_binds;
     const ImageEffectPassOverride& m_override;
     std::optional<std::reference_wrapper<std::string>> m_target;
+    /** built from an effect's pass rather than the layer's own material */
+    bool m_effectPass;
     std::map<int, std::shared_ptr<const CFBO>> m_fbos = {};
     std::map<std::string, int> m_combos = {};
     std::vector<std::unique_ptr<AttribEntry>> m_attribs = {};
@@ -241,6 +244,10 @@ private:
     const glm::mat4* m_modelViewProjectionMatrixInverse;
     const glm::mat4* m_modelMatrix;
     const glm::mat4* m_viewProjectionMatrix;
+    static inline const glm::mat4 IDENTITY_MATRIX = glm::mat4 (1.0f);
+    // renderables without a layer transform keep identity
+    const glm::mat4* m_effectTextureProjectionMatrix = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectTextureProjectionMatrixInverse = &IDENTITY_MATRIX;
 
     /**
      * Contains the final map of textures to be used

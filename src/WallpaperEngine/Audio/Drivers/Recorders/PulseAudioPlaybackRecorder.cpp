@@ -89,25 +89,25 @@ void pa_stream_read_cb (pa_stream* stream, const size_t /*nbytes*/, void* userda
 	    return;
 	}
     } else if (currentSize > 0 && data) {
-	const size_t dataToCopy = std::min (currentSize, WAVE_BUFFER_SIZE - recorder->currentWritePointer);
+	const size_t dataToCopy = std::min (currentSize, CAPTURE_BYTES - recorder->currentWritePointer);
 
 	// depending on the amount of data available, we might want to read one or multiple frames
 	const size_t end = recorder->currentWritePointer + dataToCopy;
 
 	// this packet will fill the buffer, perform some extra checks for extra full buffers and get the latest one
-	if (end == WAVE_BUFFER_SIZE) {
-	    if (const size_t numberOfFullBuffers = (currentSize - dataToCopy) / WAVE_BUFFER_SIZE;
+	if (end == CAPTURE_BYTES) {
+	    if (const size_t numberOfFullBuffers = (currentSize - dataToCopy) / CAPTURE_BYTES;
 		numberOfFullBuffers > 0) {
 		// calculate the start of the last block (we need the end of the previous block, hence the - 1)
 		const size_t startOfLastBuffer = std::max (
-		    dataToCopy + (numberOfFullBuffers - 1) * WAVE_BUFFER_SIZE, currentSize - WAVE_BUFFER_SIZE
+		    dataToCopy + (numberOfFullBuffers - 1) * CAPTURE_BYTES, currentSize - CAPTURE_BYTES
 		);
 		// copy directly into the final buffer
-		memcpy (recorder->audioBuffer, &data[startOfLastBuffer], WAVE_BUFFER_SIZE * sizeof (uint8_t));
+		memcpy (recorder->audioBuffer, &data[startOfLastBuffer], CAPTURE_BYTES * sizeof (uint8_t));
 		// copy whatever is left to the read/write buffer
-		recorder->currentWritePointer = currentSize - startOfLastBuffer - WAVE_BUFFER_SIZE;
+		recorder->currentWritePointer = currentSize - startOfLastBuffer - CAPTURE_BYTES;
 		memcpy (
-		    recorder->audioBufferTmp, &data[startOfLastBuffer + WAVE_BUFFER_SIZE],
+		    recorder->audioBufferTmp, &data[startOfLastBuffer + CAPTURE_BYTES],
 		    recorder->currentWritePointer * sizeof (uint8_t)
 		);
 	    } else {
@@ -159,7 +159,7 @@ void pa_server_info_cb (pa_context* ctx, const pa_server_info* info, void* userd
     pa_sample_spec spec;
     spec.format = PA_SAMPLE_U8;
     spec.rate = 44100;
-    spec.channels = 1;
+    spec.channels = CAPTURE_CHANNELS;
 
     recorder->captureStream = pa_stream_new (ctx, "output monitor", &spec, nullptr);
 
@@ -247,8 +247,8 @@ void pa_context_notify_cb (pa_context* ctx, void* userdata) {
 PulseAudioPlaybackRecorder::PulseAudioPlaybackRecorder () :
     m_captureData (
 	{ .kisscfg = kiss_fftr_alloc (WAVE_BUFFER_SIZE, 0, nullptr, nullptr),
-	  .audioBuffer = new uint8_t[WAVE_BUFFER_SIZE],
-	  .audioBufferTmp = new uint8_t[WAVE_BUFFER_SIZE] }
+	  .audioBuffer = new uint8_t[CAPTURE_BYTES],
+	  .audioBufferTmp = new uint8_t[CAPTURE_BYTES] }
     ) {
     this->m_mainloop = pa_mainloop_new ();
     this->m_mainloopApi = pa_mainloop_get_api (this->m_mainloop);
@@ -291,17 +291,23 @@ void PulseAudioPlaybackRecorder::update () {
 
     this->maintainConnection (now);
 
+    float* const bands64[CHANNEL_SETS] = { this->audio64, this->audio64Left, this->audio64Right };
+    float* const bands32[CHANNEL_SETS] = { this->audio32, this->audio32Left, this->audio32Right };
+    float* const bands16[CHANNEL_SETS] = { this->audio16, this->audio16Left, this->audio16Right };
+
     if (!this->enabled) {
-	for (int i = 0; i < 64; i++) {
-	    this->audio64[i] = movetowards (this->audio64[i], 0.0f, 0.3f);
-	    if (i >= 32) {
-		continue;
+	for (int c = 0; c < CHANNEL_SETS; c++) {
+	    for (int i = 0; i < 64; i++) {
+		bands64[c][i] = movetowards (bands64[c][i], 0.0f, 0.3f);
+		if (i >= 32) {
+		    continue;
+		}
+		bands32[c][i] = movetowards (bands32[c][i], 0.0f, 0.3f);
+		if (i >= 16) {
+		    continue;
+		}
+		bands16[c][i] = movetowards (bands16[c][i], 0.0f, 0.3f);
 	    }
-	    this->audio32[i] = movetowards (this->audio32[i], 0.0f, 0.3f);
-	    if (i >= 16) {
-		continue;
-	    }
-	    this->audio16[i] = movetowards (this->audio16[i], 0.0f, 0.3f);
 	}
 
 	this->m_captureData.fullFrameReady = false;
@@ -313,16 +319,18 @@ void PulseAudioPlaybackRecorder::update () {
     const float alpha
 	= g_LweAudioSmoothMs <= 0.0f ? 1.0f : 1.0f - std::exp (-std::max (dt, 0.0f) * 1000.0f / g_LweAudioSmoothMs);
 
-    for (int i = 0; i < 64; i++) {
-	this->audio64[i] += (this->m_FFTdestination64[i] - this->audio64[i]) * alpha;
-	if (i >= 32) {
-	    continue;
+    for (int c = 0; c < CHANNEL_SETS; c++) {
+	for (int i = 0; i < 64; i++) {
+	    bands64[c][i] += (this->m_FFTdestination64[c][i] - bands64[c][i]) * alpha;
+	    if (i >= 32) {
+		continue;
+	    }
+	    bands32[c][i] += (this->m_FFTdestination32[c][i] - bands32[c][i]) * alpha;
+	    if (i >= 16) {
+		continue;
+	    }
+	    bands16[c][i] += (this->m_FFTdestination16[c][i] - bands16[c][i]) * alpha;
 	}
-	this->audio32[i] += (this->m_FFTdestination32[i] - this->audio32[i]) * alpha;
-	if (i >= 16) {
-	    continue;
-	}
-	this->audio16[i] += (this->m_FFTdestination16[i] - this->audio16[i]) * alpha;
     }
 
     if (!this->m_captureData.fullFrameReady) {
@@ -333,17 +341,9 @@ void PulseAudioPlaybackRecorder::update () {
 		sLog.error ("Audio capture starved, decaying bands to silence");
 	    }
 
-	    for (int i = 0; i < 64; i++) {
-		this->m_FFTdestination64[i] = 0.0f;
-
-		if (i < 32) {
-		    this->m_FFTdestination32[i] = 0.0f;
-		}
-
-		if (i < 16) {
-		    this->m_FFTdestination16[i] = 0.0f;
-		}
-	    }
+	    std::memset (this->m_FFTdestination64, 0, sizeof (this->m_FFTdestination64));
+	    std::memset (this->m_FFTdestination32, 0, sizeof (this->m_FFTdestination32));
+	    std::memset (this->m_FFTdestination16, 0, sizeof (this->m_FFTdestination16));
 	}
 
 	return;
@@ -358,20 +358,33 @@ void PulseAudioPlaybackRecorder::update () {
 
     this->m_captureData.fullFrameReady = false;
 
-    // convert audio data to deltas so the fft library can properly handle it
-    for (int i = 0; i < WAVE_BUFFER_SIZE; i++) {
-	this->m_audioFFTbuffer[i] = (this->m_captureData.audioBuffer[i] - 128) / 128.0f;
+    splitStereo (
+	this->m_captureData.audioBuffer, this->m_audioFFTbuffer[0], this->m_audioFFTbuffer[1], this->m_audioFFTbuffer[2]
+    );
+
+    for (int c = 0; c < CHANNEL_SETS; c++) {
+	kiss_fftr (this->m_captureData.kisscfg, this->m_audioFFTbuffer[c], this->m_FFTinfo);
+	reduceSpectrum (
+	    this->m_FFTinfo, g_LweAudioGain, this->m_FFTdestination64[c], this->m_FFTdestination32[c],
+	    this->m_FFTdestination16[c]
+	);
     }
+}
 
-    // perform full fft pass
-    kiss_fftr (this->m_captureData.kisscfg, this->m_audioFFTbuffer, this->m_FFTinfo);
+void splitStereo (const uint8_t* interleaved, float* mix, float* left, float* right) {
+    for (size_t i = 0; i < WAVE_BUFFER_SIZE; i++) {
+	left[i] = (interleaved[i * CAPTURE_CHANNELS] - 128) / 128.0f;
+	right[i] = (interleaved[i * CAPTURE_CHANNELS + 1] - 128) / 128.0f;
+	mix[i] = (left[i] + right[i]) * 0.5f;
+    }
+}
 
-    // now reduce to the different bands
-    // use just one for loop to produce all 3
+void reduceSpectrum (const kiss_fft_cpx* fft, const float gain, float* bands64, float* bands32, float* bands16) {
+    // one loop produces all 3
     for (int band = 0; band < 64; band++) {
-	int index = band * 2;
-	float f1 = this->m_FFTinfo[index].r;
-	float f2 = this->m_FFTinfo[index].i;
+	const int index = band * 2;
+	float f1 = fft[index].r;
+	float f2 = fft[index].i;
 	f2 = f1 * f1 + f2 * f2; // magnitude
 	f1 = 0.0f;
 
@@ -379,13 +392,13 @@ void PulseAudioPlaybackRecorder::update () {
 	    f1 = 0.35f * log10 (f2);
 	}
 
-	f1 *= g_LweAudioGain;
+	f1 *= gain;
 
-	this->m_FFTdestination64[band]
+	bands64[band]
 	    = fmax (0.0f, fmin (1.0f, f1 * static_cast<float> (2.0f - pow (M_E, (1.0f - band / 63.0f) * 1.0f - 0.5f))));
-	this->m_FFTdestination32[band >> 1]
+	bands32[band >> 1]
 	    = fmax (0.0f, fmin (1.0f, f1 * static_cast<float> (2.0f - pow (M_E, (1.0f - band / 31.0f) * 1.0f - 0.5f))));
-	this->m_FFTdestination16[band >> 2]
+	bands16[band >> 2]
 	    = fmax (0.0f, fmin (1.0f, f1 * static_cast<float> (2.0f - pow (M_E, (1.0f - band / 15.0f) * 1.0f - 0.5f))));
     }
 }

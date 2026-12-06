@@ -520,6 +520,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CFBO.cpp
     src/WallpaperEngine/Render/Objects/Effects/CPass.h
     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
+    src/WallpaperEngine/Render/Objects/Effects/EngineUniforms.h
+    src/WallpaperEngine/Render/Objects/Effects/EngineUniforms.cpp
 
     src/WallpaperEngine/WebHelper/Protocol.cpp
     src/WallpaperEngine/WebHelper/Protocol.h
@@ -682,7 +684,10 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/SceneWalks.cpp
         src/WallpaperEngine/Testing/Cases/EffectStructure.cpp
         src/WallpaperEngine/Testing/Cases/ShaderParameters.cpp
-        src/WallpaperEngine/Testing/Cases/ShaderSweep.cpp)
+        src/WallpaperEngine/Testing/Cases/ShaderSweep.cpp
+        src/WallpaperEngine/Testing/Cases/EngineUniforms.cpp
+        src/WallpaperEngine/Testing/Cases/MouseHook.cpp
+        src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp)
 endif()
 
 add_library(

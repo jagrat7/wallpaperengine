@@ -1,4 +1,5 @@
 #include "CImage.h"
+#include "Effects/EngineUniforms.h"
 
 #include "WallpaperEngine/Render/MipResidency.h"
 
@@ -933,6 +934,9 @@ void CImage::setupPasses () {
 	first = false;
 
 	pass->setModelMatrix (&this->m_modelMatrix);
+	pass->setEffectTextureProjectionMatrix (
+	    &this->m_effectTextureProjection, &this->m_effectTextureProjectionInverse
+	);
 
 	writesToTarget = this->configurePassTarget (pass, drawTo, asInput, effectInput, inTargetEffectSequence);
 	// determine if it's the last element in the list as this is a screen-copy-like process
@@ -1449,6 +1453,9 @@ void CImage::updateScreenSpacePosition () {
     this->m_modelViewProjectionScreenInverse = glm::inverse (mvp);
 
     this->m_lweMPosFromWorld = glm::inverse (glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel);
+
+    this->m_effectTextureProjection = Effects::EngineUniforms::textureProjection (mvp, this->m_pos);
+    this->m_effectTextureProjectionInverse = glm::inverse (this->m_effectTextureProjection);
 
     {
 	const float sx = (this->m_pos.z - this->m_pos.x) / std::max (this->m_size.x, 1.0f);
