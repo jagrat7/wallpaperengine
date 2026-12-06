@@ -5,6 +5,7 @@
 
 #include "WallpaperEngine/Logging/Log.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <optional>
@@ -13,6 +14,7 @@
 #include <sstream>
 #include <stack>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "GLSLContext.h"
@@ -70,6 +72,44 @@
 using namespace WallpaperEngine::Render;
 using namespace WallpaperEngine::Data::Builders;
 using namespace WallpaperEngine::Render::Shaders;
+
+namespace {
+// Words GLSL 3.30 reserves (glslang rejects them as names) that HLSL accepts, so Wallpaper Engine shaders, which it
+// compiles as HLSL, can use them as names: Blend's WRITEALPHA branch declares a local `input`. HLSL keywords (static,
+// half, sample, shared, ...) can't appear as names in those shaders, and the GLSL types and qualifiers the shaders and
+// the renderer write themselves (sampler2DShadow, precision, highp, ...) must keep their meaning, so neither is here.
+constexpr std::array<std::string_view, 50> RESERVED_IDENTIFIERS = {
+    "active",        "cast",          "common",        "external",      "filter",       "fixed",        "flat",
+    "invariant",     "input",         "layout",        "noinline",      "output",       "partition",    "smooth",
+    "superp",        "sampler3DRect", "tileImageEXT",  "dvec2",         "dvec3",        "dvec4",        "fvec2",
+    "fvec3",         "fvec4",         "hvec2",         "hvec3",         "hvec4",        "image1D",      "image1DArray",
+    "image2D",       "image2DArray",  "image2DRect",   "image3D",       "imageBuffer",  "imageCube",    "iimage1D",
+    "iimage1DArray", "iimage2D",      "iimage2DArray", "iimage2DRect",  "iimage3D",     "iimageBuffer", "iimageCube",
+    "uimage1D",      "uimage1DArray", "uimage2D",      "uimage2DArray", "uimage2DRect", "uimage3D",     "uimageBuffer",
+    "uimageCube",
+};
+
+bool containsWord (const std::string& source, const std::string_view word) {
+    const auto isNameChar = [] (const char c) { return std::isalnum (static_cast<unsigned char> (c)) || c == '_'; };
+
+    for (size_t at = source.find (word); at != std::string::npos; at = source.find (word, at + 1)) {
+	const size_t end = at + word.size ();
+
+	if ((at == 0 || !isNameChar (source[at - 1])) && (end == source.size () || !isNameChar (source[end]))) {
+	    return true;
+	}
+    }
+
+    return false;
+}
+
+// The pass looks uniforms and attributes up by name, so a reserved word declared as one keeps its name
+bool declaresInterface (const std::string& source, const std::string_view word) {
+    const std::regex declaration ("\\b(uniform|attribute)\\s+\\w+\\s+" + std::string (word) + "\\b");
+
+    return std::regex_search (source, declaration);
+}
+} // namespace
 
 ShaderUnit::ShaderUnit (
     const GLSLContext::UnitType type, std::string file, std::string content, const AssetLocator& assetLocator,
@@ -800,6 +840,12 @@ void ShaderUnit::parseParameterConfiguration (
 		sLog.error ("Cannot parse paintdefaultcolor for ", name, " in shader ", this->m_file, ": ", e.what ());
 	    }
 	}
+	// Wallpaper Engine's raw-source scan keeps "formatcombo" as a bool per slot (0x140169220)
+	const auto formatCombo = data.find ("formatcombo");
+	if (formatCombo != data.end () && formatCombo->is_boolean () && formatCombo->get<bool> ()) {
+	    this->m_formatComboSlots.insert (static_cast<int> (index));
+	}
+
 	const auto requireany = data.find ("requireany");
 	const auto require = data.find ("require");
 	// TODO: SUPPORT USER TEXTURES!!
@@ -916,7 +962,8 @@ void ShaderUnit::parseParameterConfiguration (
 	    }
 	}
 
-	if (textureName != data.end ()) {
+	// an empty default is no default: the slot stays unbound, as in Wallpaper Engine (0x14014d970, 0x1401a1d10)
+	if (textureName != data.end () && textureName->is_string () && !textureName->get<std::string> ().empty ()) {
 	    this->m_defaultTextures.emplace (index, *textureName);
 	}
 
@@ -1006,6 +1053,16 @@ const std::string& ShaderUnit::compile () {
 	addCombos (this->m_link->getDiscoveredCombos ());
     }
 
+    // rename the reserved words this unit uses as names; both units of a pass agree, so varyings still link
+    for (const auto word : RESERVED_IDENTIFIERS) {
+	if (!containsWord (this->m_preprocessed, word) || declaresInterface (this->m_preprocessed, word)
+	    || (this->m_link != nullptr && declaresInterface (this->m_link->m_preprocessed, word))) {
+	    continue;
+	}
+
+	this->m_final += "#define " + std::string (word) + " _lwe_" + std::string (word) + "\n";
+    }
+
     // this should be the rest of the shader
     this->m_final += this->applyFragmentTexCoordCompatibility (
 	this->applyTextureResolutionSwizzleCompatibility (this->applyLinkedVaryingCompatibility (this->m_preprocessed))
@@ -1038,6 +1095,19 @@ const std::string& ShaderUnit::compile () {
 }
 
 const std::vector<Variables::ShaderVariable*>& ShaderUnit::getParameters () const { return this->m_parameters; }
+
+void ShaderUnit::retainActiveParameters (const std::set<std::string>& activeUniforms) {
+    std::erase_if (this->m_parameters, [&activeUniforms] (const Variables::ShaderVariable* parameter) {
+	if (activeUniforms.contains (parameter->getName ())) {
+	    return false;
+	}
+
+	delete parameter;
+	return true;
+    });
+}
 const TextureMap& ShaderUnit::getTextures () const { return this->m_defaultTextures; }
 
 const std::map<int, glm::vec4>& ShaderUnit::getPaintDefaultColors () const { return this->m_paintDefaultColors; }
+
+const std::set<int>& ShaderUnit::getFormatComboSlots () const { return this->m_formatComboSlots; }

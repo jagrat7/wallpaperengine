@@ -1000,13 +1000,14 @@ void CPass::setupShaders () {
     // copy the combos from the pass
     this->m_combos.insert (this->m_pass.combos.begin (), this->m_pass.combos.end ());
 
-    // TODO: THE VALUES ARE THE SAME AS THE ENUMERATION, SO MAYBE IT HAS TO BE SPECIFIED FOR THE TEXTURE 0 OF ALL
-    // ELEMENTS?
+    // the image's own material sets TEX0FORMAT, the texture's format, for the one- and two-channel formats
+    // RG88, R8, RG1616F and R16F (0x1401ce410)
     if (texture0 != nullptr) {
-	if (texture0->getFormat () == TextureFormat_RG88) {
-	    this->m_combos.insert_or_assign ("TEX0FORMAT", 8);
-	} else if (texture0->getFormat () == TextureFormat_R8) {
-	    this->m_combos.insert_or_assign ("TEX0FORMAT", 9);
+	const auto format = texture0->getFormat ();
+
+	if (format == TextureFormat_RG88 || format == TextureFormat_R8 || format == TextureFormat_RG1616f
+	    || format == TextureFormat_R16f) {
+	    this->m_combos.insert_or_assign ("TEX0FORMAT", static_cast<int> (format));
 	}
     }
 
@@ -1019,6 +1020,12 @@ void CPass::setupShaders () {
     this->m_combos.insert_or_assign ("FOG_DIST", fog.distanceEnabled ? 1 : 0);
     this->m_combos.insert_or_assign ("FOG_HEIGHT", fog.heightEnabled ? 1 : 0);
     this->m_combos.insert_or_assign ("FOG_COMPUTED", materialFogEnabled ? 1 : 0);
+
+    // Wallpaper Engine defines HDR for every shader of an HDR scene and leaves it undefined otherwise (0x1401a27e9);
+    // shaders test it with #ifdef, so it's never set to 0
+    if (this->m_renderable.getScene ().isHdrBloom ()) {
+	this->m_combos.insert_or_assign ("HDR", 1);
+    }
 
     // TODO: REVIEW THE SHADER TEXTURES HERE, THE ONES PASSED ON TO THE SHADER SHOULD NOT BE IN THE LIST
     // TODO: USED TO BUILD THE TEXTURES LATER
@@ -1052,8 +1059,56 @@ void CPass::setupShaders () {
 	this->m_override.textures, this->m_override.constants, this->m_pass.constants, textureFlags
     );
 
-    const auto [vertex, fragment]
+    // every sampler annotated "formatcombo" gets TEX<slot>FORMAT, the format of the texture in its slot, loading
+    // the annotation's default when nothing is bound (0x1401a1d10); the units read the combos when they compile
+    const auto slotTexture = [this, &passTextures] (const int slot) -> std::string {
+	const std::initializer_list<const TextureMap*> maps { &this->m_override.usertextures,
+							      &this->m_override.textures, &passTextures };
+
+	for (const TextureMap* map : maps) {
+	    if (const auto it = map->find (slot); it != map->end () && !it->second.empty ()) {
+		return it->second;
+	    }
+	}
+
+	for (const auto* unit : { &this->m_shader->getFragment (), &this->m_shader->getVertex () }) {
+	    if (const auto it = unit->getTextures ().find (slot); it != unit->getTextures ().end ()) {
+		return it->second;
+	    }
+	}
+
+	return "";
+    };
+
+    for (const auto* unit : { &this->m_shader->getVertex (), &this->m_shader->getFragment () }) {
+	for (const int slot : unit->getFormatComboSlots ()) {
+	    const std::string textureName = slotTexture (slot);
+
+	    // a bound framebuffer is RGBA8888, which is format 0 like an unset combo
+	    if (this->m_binds.contains (slot) || textureName.empty () || textureName.find ("_rt_") == 0
+		|| textureName.find ("_alias_") == 0) {
+		continue;
+	    }
+
+	    try {
+		const auto format = this->getContext ().resolveTexture (textureName)->getFormat ();
+
+		if (format != TextureFormat_UNKNOWN) {
+		    this->m_combos.insert_or_assign (
+			"TEX" + std::to_string (slot) + "FORMAT", static_cast<int> (format)
+		    );
+		}
+	    } catch (const std::exception& ex) {
+		sLog.error ("Cannot resolve texture ", textureName, " for its format combo: ", ex.what ());
+	    }
+	}
+    }
+
+    const auto translation
 	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    const auto& vertex = translation.vertex;
+    const auto& fragment = translation.fragment;
+    this->m_shader->retainActiveParameters (translation);
 
     // compile the shaders
     const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);

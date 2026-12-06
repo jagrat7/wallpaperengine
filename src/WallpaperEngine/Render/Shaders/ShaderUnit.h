@@ -2,6 +2,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "GLSLContext.h"
@@ -54,10 +55,22 @@ public:
      */
     [[nodiscard]] const std::vector<Variables::ShaderVariable*>& getParameters () const;
     /**
+     * Drops the parameters of uniforms this stage never reads. Wallpaper Engine keeps a stage's uniform
+     * annotations only for the variables its reflection of the compiled stage marks as used, so a declaration
+     * the resolved combos switch off can't shadow the live one in the other stage
+     *
+     * @param activeUniforms The uniforms the translated stage reads
+     */
+    void retainActiveParameters (const std::set<std::string>& activeUniforms);
+    /**
      * @return The textures this shader unit requires
      */
     [[nodiscard]] const TextureMap& getTextures () const;
     [[nodiscard]] const std::map<int, glm::vec4>& getPaintDefaultColors () const;
+    /**
+     * @return The texture slots whose sampler annotation asks for a TEX<slot>FORMAT combo ("formatcombo")
+     */
+    [[nodiscard]] const std::set<int>& getFormatComboSlots () const;
     /**
      * @return The combos set for this shader unit by the configuration
      */
@@ -188,6 +201,8 @@ private:
     /** header flags of the pass and override textures by slot */
     std::map<int, uint32_t> m_textureFlags = {};
     std::map<int, glm::vec4> m_paintDefaultColors = {};
+    /** slots whose sampler annotation sets "formatcombo" */
+    std::set<int> m_formatComboSlots = {};
     /**
      * The shader unit this unit is linked to
      */

@@ -680,7 +680,9 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/RenderOrder.cpp
         src/WallpaperEngine/Testing/Cases/ScriptTimers.cpp
         src/WallpaperEngine/Testing/Cases/SceneWalks.cpp
-        src/WallpaperEngine/Testing/Cases/EffectStructure.cpp)
+        src/WallpaperEngine/Testing/Cases/EffectStructure.cpp
+        src/WallpaperEngine/Testing/Cases/ShaderParameters.cpp
+        src/WallpaperEngine/Testing/Cases/ShaderSweep.cpp)
 endif()
 
 add_library(

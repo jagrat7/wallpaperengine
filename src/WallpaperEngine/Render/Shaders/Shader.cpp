@@ -45,6 +45,11 @@ const ShaderUnit& Shader::getFragment () const { return this->m_fragment; }
 
 const std::map<std::string, int>& Shader::getCombos () const { return this->m_combos; }
 
+void Shader::retainActiveParameters (const GLSLContext::Translation& translation) {
+    this->m_vertex.retainActiveParameters (translation.vertexUniforms);
+    this->m_fragment.retainActiveParameters (translation.fragmentUniforms);
+}
+
 Shader::ParameterSearchResult Shader::findParameter (const std::string& name) const {
     Variables::ShaderVariable* vertex = nullptr;
     Variables::ShaderVariable* fragment = nullptr;
