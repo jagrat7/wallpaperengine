@@ -65,6 +65,12 @@ void TexcacheKey::addLevel (const uint32_t width, const uint32_t height, const v
 
 std::string TexcacheKey::name () { return "v2-" + m_sha.hexdigest (); }
 
+bool texcacheHasEntries (const std::filesystem::path& folder) {
+    std::error_code ec;
+    const bool empty = std::filesystem::is_empty (folder, ec);
+    return !ec && !empty;
+}
+
 size_t texcacheBlockBytes (const std::string& gl) {
     if (gl == "BC4") {
 	return 8;

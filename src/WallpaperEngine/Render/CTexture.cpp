@@ -243,6 +243,10 @@ bool uploadFromTexcache (
     if (it == h.images.end () || it->second.empty ()) {
 	return false;
     }
+    const std::filesystem::path folder = WallpaperEngine::State::engineDir () / "texcache";
+    if (!WallpaperEngine::Render::texcacheHasEntries (folder)) {
+	return false;
+    }
     WallpaperEngine::Render::TexcacheKey key (
 	static_cast<uint32_t> (h.format), static_cast<uint32_t> (h.freeImageFormat),
 	static_cast<uint32_t> (it->second.size ())
@@ -256,7 +260,7 @@ bool uploadFromTexcache (
 	key.addLevel (mip->width, mip->height, pixels.data, static_cast<uint64_t> (pixels.size));
 	sourceLevels.emplace_back (mip->width, mip->height);
     }
-    std::filesystem::path base = WallpaperEngine::State::engineDir () / "texcache" / key.name ();
+    std::filesystem::path base = folder / key.name ();
     std::filesystem::path bc = base;
     bc += ".bc";
     std::filesystem::path mp = base;

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -38,6 +39,9 @@ public:
 private:
     WallpaperEngine::Data::Utils::Sha256 m_sha;
 };
+
+/** whether the cache folder holds anything: a key hashes every stored level, which is wasted when no entry can match */
+bool texcacheHasEntries (const std::filesystem::path& folder);
 
 /** bytes of one compressed 4x4 block for a cache format name, 0 for an unknown name */
 size_t texcacheBlockBytes (const std::string& gl);

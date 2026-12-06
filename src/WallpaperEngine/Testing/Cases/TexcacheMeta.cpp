@@ -1,7 +1,10 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <tuple>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -15,6 +18,7 @@ using WallpaperEngine::Data::Utils::sha256_hex;
 using WallpaperEngine::Render::acceptTexcacheMeta;
 using WallpaperEngine::Render::texcacheBlockBytes;
 using WallpaperEngine::Render::texcacheExpectedLevels;
+using WallpaperEngine::Render::texcacheHasEntries;
 using WallpaperEngine::Render::TexcacheKey;
 using Levels = std::vector<std::pair<uint32_t, uint32_t>>;
 
@@ -181,4 +185,19 @@ TEST_CASE ("Texcache meta refuses malformed fields without throwing", "[texcache
     CHECK_FALSE (acceptTexcacheMeta (stringLevel, "BC7", levels, size).has_value ());
     CHECK_FALSE (acceptTexcacheMeta (nlohmann::json::array (), "BC7", levels, size).has_value ());
     CHECK_FALSE (acceptTexcacheMeta (meta, "BC7", {}, size).has_value ());
+}
+
+TEST_CASE ("Texcache lookups are skipped while the cache folder holds nothing", "[texcache]") {
+    const auto folder = std::filesystem::temp_directory_path () / ("lwe-texcache-" + std::to_string (::getpid ()));
+    std::filesystem::remove_all (folder);
+
+    CHECK_FALSE (texcacheHasEntries (folder));
+
+    std::filesystem::create_directories (folder);
+    CHECK_FALSE (texcacheHasEntries (folder));
+
+    std::ofstream (folder / ("v2-" + DIGEST + ".meta")) << "{}";
+    CHECK (texcacheHasEntries (folder));
+
+    std::filesystem::remove_all (folder);
 }
