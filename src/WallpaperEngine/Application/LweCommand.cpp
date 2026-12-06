@@ -2,7 +2,6 @@
 
 #include "WallpaperEngine/Api/CommandClient.h"
 #include "WallpaperEngine/Application/Config.h"
-#include "WallpaperEngine/Application/PanelHandoff.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -250,7 +249,7 @@ Request parse (const std::vector<std::string>& words) {
 	    : request.verb == "off"       ? Action::Off
 					  : Action::On;
     } else {
-	request.action = Action::Panel;
+	request.action = Action::Unknown;
     }
 
     return request;
@@ -342,8 +341,10 @@ int run (const int argc, char* argv[]) {
 	    return DONE;
 	case Action::Usage:
 	    return fail (request.json, request.verb + " takes no value", USAGE);
-	case Action::Panel:
-	    return PanelHandoff::handOff (argv[0], words, request.verb);
+	case Action::Unknown:
+	    return fail (
+		request.json, request.verb + " is not an lwe command; lwe does status, off, on and --version", USAGE
+	    );
 	case Action::Status:
 	    return printStatus (request.json);
 	case Action::Off:

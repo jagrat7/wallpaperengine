@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace WallpaperEngine::Application::LweCommand {
-enum class Action { Status, Off, On, Version, Usage, Panel };
+enum class Action { Status, Off, On, Version, Usage, Unknown };
 
 struct Request {
     Action action = Action::Status;

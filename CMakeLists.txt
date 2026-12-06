@@ -368,8 +368,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/HelpText.h
     src/WallpaperEngine/Application/LweCommand.cpp
     src/WallpaperEngine/Application/LweCommand.h
-    src/WallpaperEngine/Application/PanelHandoff.cpp
-    src/WallpaperEngine/Application/PanelHandoff.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -677,7 +675,6 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/FullscreenPolicy.cpp
         src/WallpaperEngine/Testing/Cases/LweCommand.cpp
         src/WallpaperEngine/Testing/Cases/CommandClient.cpp
-        src/WallpaperEngine/Testing/Cases/PanelHandoff.cpp
         src/WallpaperEngine/Testing/Cases/RunPath.cpp
         src/WallpaperEngine/Testing/Cases/BootGuard.cpp
         src/WallpaperEngine/Testing/Cases/WebAssetLocator.cpp

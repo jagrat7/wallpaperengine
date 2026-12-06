@@ -322,36 +322,6 @@ Answer engine (const std::string& version, const bool refuseAcquire = false) {
     };
 }
 
-void writeScript (const std::filesystem::path& path, const std::string& body) {
-    std::filesystem::create_directories (path.parent_path ());
-
-    {
-	std::ofstream script (path);
-	script << "#!/bin/sh\n" << body;
-    }
-
-    std::filesystem::permissions (path, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
-}
-
-std::vector<std::string> recordedFields (const std::filesystem::path& record) {
-    std::ifstream recorded (record, std::ios::binary);
-    const std::string content ((std::istreambuf_iterator<char> (recorded)), std::istreambuf_iterator<char> ());
-    std::vector<std::string> fields;
-
-    for (std::string::size_type start = 0; start < content.size ();) {
-	const auto end = content.find ('\0', start);
-
-	if (end == std::string::npos) {
-	    break;
-	}
-
-	fields.push_back (content.substr (start, end - start));
-	start = end + 1;
-    }
-
-    return fields;
-}
-
 bool named (const std::vector<const char*>& words) {
     std::vector<char*> argv;
 
@@ -364,13 +334,13 @@ bool named (const std::vector<const char*>& words) {
 }
 } // namespace
 
-TEST_CASE ("lwe reads its own verbs, takes -j anywhere and leaves every other verb to the panel", "[lwe]") {
+TEST_CASE ("lwe reads its own verbs, takes -j anywhere and marks every other verb unknown", "[lwe]") {
     SECTION ("the name") {
 	CHECK (named ({ "lwe" }));
 	CHECK (named ({ "./lwe", "status" }));
 	CHECK (named ({ "/usr/bin/lwe" }));
 	CHECK_FALSE (named ({ "linux-wallpaperengine" }));
-	CHECK_FALSE (named ({ "/usr/bin/lwe-ui" }));
+	CHECK_FALSE (named ({ "/usr/bin/lwe-tool" }));
 	CHECK_FALSE (named ({ "/usr/bin/lwe/" }));
 	CHECK_FALSE (named ({ "xlwe" }));
 	CHECK_FALSE (named ({}));
@@ -401,13 +371,13 @@ TEST_CASE ("lwe reads its own verbs, takes -j anywhere and leaves every other ve
 	    { { "--version" }, Action::Version, false, "--version" },
 	    { { "--version", "-j" }, Action::Version, true, "--version" },
 	    { { "--version", "now" }, Action::Usage, false, "--version" },
-	    { { "version" }, Action::Panel, false, "version" },
-	    { { "show", "3" }, Action::Panel, false, "show" },
-	    { { "-j", "show", "Deep Space" }, Action::Panel, true, "show" },
-	    { { "help" }, Action::Panel, false, "help" },
-	    { { "--help" }, Action::Panel, false, "--help" },
-	    { { "-J" }, Action::Panel, false, "-J" },
-	    { { "Off" }, Action::Panel, false, "Off" },
+	    { { "version" }, Action::Unknown, false, "version" },
+	    { { "show", "3" }, Action::Unknown, false, "show" },
+	    { { "-j", "show", "Deep Space" }, Action::Unknown, true, "show" },
+	    { { "help" }, Action::Unknown, false, "help" },
+	    { { "--help" }, Action::Unknown, false, "--help" },
+	    { { "-J" }, Action::Unknown, false, "-J" },
+	    { { "Off" }, Action::Unknown, false, "Off" },
 	};
 
 	for (const auto& row : rows) {
@@ -558,59 +528,27 @@ TEST_CASE ("lwe off with a word after it exits 3", "[lwe]") {
     CHECK (finished.err == "lwe: off takes no value\n");
 }
 
-TEST_CASE ("lwe runs the panel launcher it finds on PATH for every other verb", "[lwe]") {
-    const ScratchLwe lwe;
-    const auto launcher = lwe.root / "bin" / "lwe-ui";
-    const auto record = lwe.root / "record";
-
-    {
-	std::ofstream script (launcher);
-	script << "#!/bin/sh\nprintf '%s\\0' \"$0\" \"$(pwd -P)\" \"$@\" > '" << record.string () << "'\nexit 7\n";
-    }
-
-    std::filesystem::permissions (launcher, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
-
-    const auto finished = lwe.run ({ "show", "Deep Space", "-j" });
-    CHECK_FALSE (finished.timedOut);
-    REQUIRE (WIFEXITED (finished.status));
-    CHECK (WEXITSTATUS (finished.status) == 7);
-
-    std::ifstream recorded (record, std::ios::binary);
-    const std::string content ((std::istreambuf_iterator<char> (recorded)), std::istreambuf_iterator<char> ());
-    std::vector<std::string> fields;
-
-    for (std::string::size_type start = 0; start < content.size ();) {
-	const auto end = content.find ('\0', start);
-
-	if (end == std::string::npos) {
-	    break;
-	}
-
-	fields.push_back (content.substr (start, end - start));
-	start = end + 1;
-    }
-
-    const auto work = lwe.work ().string ();
-    CHECK (
-	fields
-	== std::vector<std::string> { launcher.string (), work, "--lwe", LWE_VERSION, work, "show", "Deep Space", "-j" }
-    );
-}
-
-TEST_CASE ("lwe names what works without the panel when no launcher is installed", "[lwe]") {
+TEST_CASE ("lwe refuses a verb it does not know and names the ones it does", "[lwe]") {
     const ScratchLwe lwe;
 
     const auto finished = lwe.run ({ "show", "3" });
     CHECK_FALSE (finished.timedOut);
     REQUIRE (WIFEXITED (finished.status));
-    CHECK (WEXITSTATUS (finished.status) == 1);
+    CHECK (WEXITSTATUS (finished.status) == 3);
     CHECK (finished.out.empty ());
+    CHECK (finished.err == "lwe: show is not an lwe command; lwe does status, off, on and --version\n");
+
+    const auto json = lwe.run ({ "-j", "next" });
+    CHECK_FALSE (json.timedOut);
+    REQUIRE (WIFEXITED (json.status));
+    CHECK (WEXITSTATUS (json.status) == 3);
+    CHECK (json.out.empty ());
     CHECK (
-	finished.err
-	== "lwe: show needs the LWE panel, which is not installed; without it lwe does status, off, on and --version.\n"
+	json.err
+	== R"({"error":"next is not an lwe command; lwe does status, off, on and --version"})"
+	   "\n"
     );
 }
-
 TEST_CASE ("lwe status against an engine of another version warns and still prints the status", "[lwe]") {
     const ScratchLwe lwe;
     ScratchServer server (lwe.socket (), engine ("1.1.0"));
@@ -722,50 +660,6 @@ TEST_CASE ("lwe on exits 1 when the engine refuses", "[lwe]") {
 	server.lines ()
 	== std::vector<std::string> { R"({"cmd":"status","id":1})", R"({"cmd":"acquire-outputs","id":1})" }
     );
-}
-
-TEST_CASE ("lwe skips a directory named lwe-ui on the search path", "[lwe]") {
-    const ScratchLwe lwe;
-    const auto record = lwe.root / "record";
-    std::filesystem::create_directories (lwe.root / "bin" / "lwe-ui");
-    writeScript (
-	lwe.root / "home" / ".local" / "bin" / "lwe-ui", "printf '%s\\0' \"$0\" > '" + record.string () + "'\nexit 7\n"
-    );
-
-    const auto finished = lwe.run ({ "show", "3" });
-    CHECK_FALSE (finished.timedOut);
-    REQUIRE (WIFEXITED (finished.status));
-    CHECK (WEXITSTATUS (finished.status) == 7);
-    CHECK (finished.err.empty ());
-    CHECK (
-	recordedFields (record)
-	== std::vector<std::string> { (lwe.root / "home" / ".local" / "bin" / "lwe-ui").string () }
-    );
-}
-
-TEST_CASE ("lwe hands the panel launcher the environment it started with", "[lwe]") {
-    const ScratchLwe lwe;
-    const auto record = lwe.root / "environment";
-    writeScript (lwe.root / "bin" / "lwe-ui", "/bin/cat /proc/$$/environ > '" + record.string () + "'\n");
-
-    SECTION ("the caller set no SDL variable") {
-	const auto finished = lwe.run ({ "show", "3" });
-	CHECK_FALSE (finished.timedOut);
-	REQUIRE (WIFEXITED (finished.status));
-	CHECK (WEXITSTATUS (finished.status) == 0);
-	CHECK (recordedFields (record) == lwe.environment ());
-    }
-
-    SECTION ("the caller set SDL_VIDEO_DRIVER") {
-	const auto finished = lwe.run ({ "show", "3" }, { "SDL_VIDEO_DRIVER=wayland" });
-	CHECK_FALSE (finished.timedOut);
-	REQUIRE (WIFEXITED (finished.status));
-	CHECK (WEXITSTATUS (finished.status) == 0);
-
-	auto expected = lwe.environment ();
-	expected.emplace_back ("SDL_VIDEO_DRIVER=wayland");
-	CHECK (recordedFields (record) == expected);
-    }
 }
 
 TEST_CASE ("lwe status against an engine that closes the connection exits 2 with its own line", "[lwe]") {
