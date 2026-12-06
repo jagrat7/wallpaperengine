@@ -143,6 +143,8 @@ private:
     glm::mat4 m_modelViewProjectionScreenInverse = {};
     glm::mat4 m_modelViewProjectionPassInverse = {};
     glm::mat4 m_modelViewProjectionCopyInverse = {};
+    glm::mat4 m_effectTextureProjection = glm::mat4 (1.0f);
+    glm::mat4 m_effectTextureProjectionInverse = glm::mat4 (1.0f);
 
     glm::mat4 m_modelMatrix = {};
     glm::mat4 m_viewProjectionMatrix = {};

@@ -521,6 +521,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/Effects/CPass.h
     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
     src/WallpaperEngine/Render/Objects/Effects/EngineUniforms.h
+    src/WallpaperEngine/Render/Objects/Effects/EngineUniforms.cpp
 
     src/WallpaperEngine/WebHelper/Protocol.cpp
     src/WallpaperEngine/WebHelper/Protocol.h

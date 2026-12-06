@@ -1,8 +1,25 @@
 #pragma once
 
+#include <glm/mat4x4.hpp>
+#include <glm/vec4.hpp>
+
 // Values Wallpaper Engine 2.8.52 feeds effect shaders, worked out from its uniform switch
-// (0x1400d8250). Pure, so it is tested without a GL context
+// (0x1400d8250) and its per-pass matrix builder (0x1401e8030). Pure, so it is tested without a
+// GL context
 namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
+
+/**
+ * g_EffectTextureProjectionMatrix: maps the layer's effect quad, [-1,1] with +y at the image's
+ * top row, to clip space with +y at the top of the screen, the D3D convention Wallpaper Engine's
+ * shaders are written for. Wallpaper Engine builds it as the layer's model-view-projection times
+ * scale(width / 2, height / 2). Our scene framebuffer stores the screen's top row first (GL clip
+ * y = -1 at the top), so clip y is flipped to Wallpaper Engine's convention
+ *
+ * @param screenMvp The matrix the layer's final pass draws its scene-space rectangle with
+ * @param rect The layer's scene-space rectangle as CImage keeps it: x = left, z = right,
+ *             w = the edge showing the image's top row, y = the edge showing its bottom row
+ */
+[[nodiscard]] glm::mat4 textureProjection (const glm::mat4& screenMvp, const glm::vec4& rect);
 
 /**
  * Wallpaper Engine never sets g_UserAlpha itself: the layer's alpha reaches its own material through
