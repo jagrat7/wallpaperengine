@@ -686,6 +686,8 @@ GLint CTexture::setupInternalFormat () const {
 	case TextureFormat_RG88:
 	case TextureFormat_R16f:
 	case TextureFormat_RG1616f:
+	case TextureFormat_RGBA16161616f:
+	case TextureFormat_RGB161616f:
 	    return pixelUpload (this->m_header->format)->internalFormat;
 	default:
 	    sLog.exception ("Cannot determine texture format");
@@ -704,6 +706,10 @@ std::optional<CTexture::PixelUpload> CTexture::pixelUpload (const TextureFormat 
 	    return PixelUpload { GL_RG16F, GL_RG, GL_HALF_FLOAT, 4 };
 	case TextureFormat_R16f:
 	    return PixelUpload { GL_R16F, GL_RED, GL_HALF_FLOAT, 2 };
+	// Direct3D has no three-channel half float, so Wallpaper Engine stores both as R16G16B16A16_FLOAT (0x1400d2970)
+	case TextureFormat_RGBA16161616f:
+	case TextureFormat_RGB161616f:
+	    return PixelUpload { GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, 8 };
 	default:
 	    return std::nullopt;
     }

@@ -20,6 +20,16 @@ TEST_CASE ("half-float textures upload as half floats", "[textures]") {
     CHECK (r->format == GL_RED);
     CHECK (r->type == GL_HALF_FLOAT);
     CHECK (r->bytesPerPixel == 2);
+
+    // RGBA16161616F and RGB161616F both become R16G16B16A16_FLOAT, four half floats per pixel
+    for (const auto format : { TextureFormat_RGBA16161616f, TextureFormat_RGB161616f }) {
+	const auto rgba = CTexture::pixelUpload (format);
+	REQUIRE (rgba.has_value ());
+	CHECK (rgba->internalFormat == GL_RGBA16F);
+	CHECK (rgba->format == GL_RGBA);
+	CHECK (rgba->type == GL_HALF_FLOAT);
+	CHECK (rgba->bytesPerPixel == 8);
+    }
 }
 
 TEST_CASE ("8-bit textures keep their byte uploads", "[textures]") {
