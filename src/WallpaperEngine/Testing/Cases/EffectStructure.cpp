@@ -69,3 +69,45 @@ TEST_CASE ("Backbuffer FBO formats follow the scene's HDR backbuffer") {
     CHECK (FBOProvider::resolveFormat ("rgb_backbuffer", false) == TextureFormat_RGB888);
     CHECK (FBOProvider::resolveFormat ("rgb_backbuffer", true) == TextureFormat_RGB161616f);
 }
+
+TEST_CASE ("Effect FBO fit caps the longer side and keeps the aspect ratio") {
+    const JSON effect = {
+	{ "passes", JSON::array () },
+	{ "fbos",
+	  {
+	      { { "name", "_rt_Fit" }, { "fit", 512 }, { "format", "rgba8888" } },
+	      { { "name", "_rt_TooLarge" }, { "fit", 8192 } },
+	  } },
+    };
+
+    const auto parsed = EffectParser::parse (effect, emptyProject ());
+
+    REQUIRE (parsed->fbos.size () == 2);
+    REQUIRE (parsed->fbos[0]->fit == 512u);
+    CHECK_FALSE (parsed->fbos[1]->fit.has_value ());
+
+    const auto& fit = *parsed->fbos[0];
+    CHECK (FBOProvider::resolveSize (fit, { 1920.0f, 1080.0f }) == glm::vec2 (512.0f, 288.0f));
+    CHECK (FBOProvider::resolveSize (fit, { 1080.0f, 1920.0f }) == glm::vec2 (288.0f, 512.0f));
+    CHECK (FBOProvider::resolveSize (fit, { 1000.0f, 333.0f }) == glm::vec2 (512.0f, 170.0f));
+    // smaller layers are not enlarged
+    CHECK (FBOProvider::resolveSize (fit, { 300.0f, 200.0f }) == glm::vec2 (300.0f, 200.0f));
+    CHECK (FBOProvider::resolveSize (*parsed->fbos[1], { 1920.0f, 1080.0f }) == glm::vec2 (1920.0f, 1080.0f));
+}
+
+TEST_CASE ("Effect FBO scale divides the layer size and fixed sizes win") {
+    const JSON effect = {
+	{ "passes", JSON::array () },
+	{ "fbos",
+	  {
+	      { { "name", "_rt_Half" }, { "scale", 2 } },
+	      { { "name", "_rt_Fixed" }, { "width", 256 }, { "height", 128 }, { "scale", 2 } },
+	  } },
+    };
+
+    const auto parsed = EffectParser::parse (effect, emptyProject ());
+
+    REQUIRE (parsed->fbos.size () == 2);
+    CHECK (FBOProvider::resolveSize (*parsed->fbos[0], { 1920.0f, 1080.0f }) == glm::vec2 (960.0f, 540.0f));
+    CHECK (FBOProvider::resolveSize (*parsed->fbos[1], { 1920.0f, 1080.0f }) == glm::vec2 (256.0f, 128.0f));
+}

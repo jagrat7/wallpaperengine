@@ -26,6 +26,11 @@ public:
      * "rgba_backbuffer" and "rgb_backbuffer" follow the scene's backbuffer, which is half-float under HDR.
      */
     [[nodiscard]] static TextureFormat resolveFormat (const std::string& format, bool hdrBackbuffer);
+    /**
+     * The pixel size of an effect FBO on a layer of the given size. "fit" caps the longer side and scales the
+     * other one by the same factor, truncating, but never enlarges (0x1401e65d0); "scale" then divides it.
+     */
+    [[nodiscard]] static glm::vec2 resolveSize (const FBO& base, glm::vec2 layerSize);
 
 private:
     const FBOProvider* m_parent;

@@ -1,6 +1,7 @@
 #include "FBOProvider.h"
 
 #include "WallpaperEngine/Logging/Log.h"
+#include <cmath>
 #include <cstdlib>
 
 using namespace WallpaperEngine::Render;
@@ -83,9 +84,33 @@ TextureFormat FBOProvider::resolveFormat (const std::string& format, const bool 
     return it == formats.end () ? TextureFormat_ARGB8888 : it->second;
 }
 
+glm::vec2 FBOProvider::resolveSize (const FBO& base, const glm::vec2 layerSize) {
+    if (base.size.has_value ()) {
+	return glm::vec2 (*base.size);
+    }
+
+    glm::vec2 size = layerSize;
+
+    if (base.fit.has_value ()) {
+	const auto width = static_cast<float> (static_cast<uint32_t> (layerSize.x));
+	const auto height = static_cast<float> (static_cast<uint32_t> (layerSize.y));
+	const auto fit = static_cast<float> (*base.fit);
+
+	if (width < height) {
+	    size.y = std::min (fit, height);
+	    size.x = std::trunc (width / height * size.y);
+	} else {
+	    size.x = std::min (fit, width);
+	    size.y = std::trunc (height / width * size.x);
+	}
+    }
+
+    return size / base.scale;
+}
+
 std::shared_ptr<CFBO>
 FBOProvider::create (const FBO& base, uint32_t flags, const glm::vec2 size, const bool hdrBackbuffer) {
-    const glm::vec2 fboSize = base.size.has_value () ? glm::vec2 (*base.size) : size / base.scale;
+    const glm::vec2 fboSize = resolveSize (base, size);
     const TextureFormat format = resolveFormat (base.format, hdrBackbuffer);
 
     if (base.repeat) {

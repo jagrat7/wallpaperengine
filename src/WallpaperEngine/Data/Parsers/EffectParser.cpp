@@ -113,6 +113,8 @@ std::vector<FBOUniquePtr> EffectParser::parseFBOs (const JSON& it) {
     for (const auto& cur : it) {
 	const auto width = cur.optional ("width", 0u);
 	const auto height = cur.optional ("height", 0u);
+	// Wallpaper Engine stores these as 16-bit values and ignores anything above 4096 (0x1401e65d0)
+	const auto fit = cur.optional ("fit", 0u);
 
 	result.push_back (
 	    std::make_unique<FBO> (FBO {
@@ -121,6 +123,7 @@ std::vector<FBOUniquePtr> EffectParser::parseFBOs (const JSON& it) {
 		.scale = cur.optional ("scale", 1.0f),
 		.unique = cur.optional ("unique", false),
 		.size = width > 0 && height > 0 ? std::optional (glm::uvec2 (width, height)) : std::nullopt,
+		.fit = fit > 0 && fit <= 4096 ? std::optional (fit) : std::nullopt,
 		.repeat = cur.optional<std::string> ("uvs", "") == "repeat",
 	    })
 	);

@@ -17,6 +17,8 @@ struct FBO {
     bool unique;
     /** A fixed size in pixels, instead of the image's size divided by scale */
     std::optional<glm::uvec2> size;
+    /** Caps the longer side at this many pixels, keeping the aspect ratio */
+    std::optional<uint32_t> fit;
     /** Sampling past the edges wraps around instead of clamping */
     bool repeat;
 };
