@@ -68,6 +68,10 @@ public:
     [[nodiscard]] const TextureMap& getTextures () const;
     [[nodiscard]] const std::map<int, glm::vec4>& getPaintDefaultColors () const;
     /**
+     * @return The texture slots whose sampler annotation asks for a TEX<slot>FORMAT combo ("formatcombo")
+     */
+    [[nodiscard]] const std::set<int>& getFormatComboSlots () const;
+    /**
      * @return The combos set for this shader unit by the configuration
      */
     [[nodiscard]] const ComboMap& getCombos () const;
@@ -197,6 +201,8 @@ private:
     /** header flags of the pass and override textures by slot */
     std::map<int, uint32_t> m_textureFlags = {};
     std::map<int, glm::vec4> m_paintDefaultColors = {};
+    /** slots whose sampler annotation sets "formatcombo" */
+    std::set<int> m_formatComboSlots = {};
     /**
      * The shader unit this unit is linked to
      */

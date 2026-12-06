@@ -800,6 +800,12 @@ void ShaderUnit::parseParameterConfiguration (
 		sLog.error ("Cannot parse paintdefaultcolor for ", name, " in shader ", this->m_file, ": ", e.what ());
 	    }
 	}
+	// Wallpaper Engine's raw-source scan keeps "formatcombo" as a bool per slot (0x140169220)
+	const auto formatCombo = data.find ("formatcombo");
+	if (formatCombo != data.end () && formatCombo->is_boolean () && formatCombo->get<bool> ()) {
+	    this->m_formatComboSlots.insert (static_cast<int> (index));
+	}
+
 	const auto requireany = data.find ("requireany");
 	const auto require = data.find ("require");
 	// TODO: SUPPORT USER TEXTURES!!
@@ -1052,3 +1058,5 @@ void ShaderUnit::retainActiveParameters (const std::set<std::string>& activeUnif
 const TextureMap& ShaderUnit::getTextures () const { return this->m_defaultTextures; }
 
 const std::map<int, glm::vec4>& ShaderUnit::getPaintDefaultColors () const { return this->m_paintDefaultColors; }
+
+const std::set<int>& ShaderUnit::getFormatComboSlots () const { return this->m_formatComboSlots; }

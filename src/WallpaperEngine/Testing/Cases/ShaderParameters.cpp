@@ -205,3 +205,34 @@ TEST_CASE ("the translation lists the uniforms each stage reads", "[shaders]") {
     CHECK (translation.vertexUniforms == std::set<std::string> { "a", "both" });
     CHECK (translation.fragmentUniforms == std::set<std::string> { "g_Texture0", "both" });
 }
+
+// Wallpaper Engine adds TEX<slot>FORMAT only for samplers whose annotation sets "formatcombo" (0x1401a1d10 reads the
+// bool 0x140169220 stored per slot); Light Shafts' gradient and Refraction's normal map ask for it.
+TEST_CASE ("samplers annotated formatcombo ask for a TEX<slot>FORMAT combo", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"formats.vert", "attribute vec3 a_Position;\nvoid main() {\n\tgl_Position = vec4(a_Position, 1.0);\n}\n"
+    );
+    folder.write (
+	"formats.frag",
+	"// [COMBO] {\"material\":\"rendering\",\"combo\":\"RENDERING\",\"type\":\"options\",\"default\":0}\n"
+	"uniform sampler2D g_Texture0; // {\"hidden\":true}\n"
+	"uniform sampler2D g_Texture1; // "
+	"{\"label\":\"normal\",\"default\":\"\",\"format\":\"normalmap\",\"formatcombo\":true}\n"
+	"#if RENDERING == 1\n"
+	"uniform sampler2D g_Texture2; // "
+	"{\"label\":\"gradient\",\"default\":\"gradient/gradient_iridescent\",\"formatcombo\":true}\n"
+	"#endif\n"
+	"uniform sampler2D g_Texture3; // {\"label\":\"mask\",\"formatcombo\":false}\n"
+	"void main() {\n"
+	"\tgl_FragColor = texSample2D(g_Texture0, vec2(0.5)) + texSample2D(g_Texture1, vec2(0.5)) + "
+	"texSample2D(g_Texture3, vec2(0.5));\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "formats", { { "RENDERING", 0 } });
+
+    // the raw-source scan sees samplers in branches the combos switch off too
+    CHECK (shader.shader.getFragment ().getFormatComboSlots () == std::set<int> { 1, 2 });
+    CHECK (shader.shader.getVertex ().getFormatComboSlots ().empty ());
+}
