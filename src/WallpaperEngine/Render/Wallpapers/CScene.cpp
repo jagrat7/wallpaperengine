@@ -5,6 +5,7 @@
 #include "WallpaperEngine/Render/Objects/CParticle.h"
 #include "WallpaperEngine/Render/Objects/CSound.h"
 #include "WallpaperEngine/Render/Objects/CText.h"
+#include "WallpaperEngine/Render/Objects/Effects/EngineUniforms.h"
 
 #include "WallpaperEngine/Render/WallpaperState.h"
 
@@ -1524,6 +1525,15 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 }
 
 void CScene::updateMouse (const glm::ivec4& viewport) {
+    // LWE_MOUSE_CLICK scripts the left button for off-screen tests, which have no pointer
+    static const glm::ivec2 s_clickFrames = parseClickFrames (getenv ("LWE_MOUSE_CLICK"));
+    const int frame = ++this->m_mouseFrame;
+    const bool down = s_clickFrames.x > 0
+	? frame >= s_clickFrames.x && frame <= s_clickFrames.y
+	: this->getContext ().getInputContext ().getMouseInput ().leftClick () == Input::MouseClickStatus::Clicked;
+    this->m_pointerState = Objects::Effects::EngineUniforms::pointerState (down, this->m_pointerDown);
+    this->m_pointerDown = down;
+
     static const char* s_mousePin = getenv ("LWE_MOUSE_POS");
     if (s_mousePin != nullptr) {
 	float fx = 0.5f, fy = 0.5f;
@@ -1581,6 +1591,23 @@ glm::ivec2 WallpaperEngine::Render::Wallpapers::parseOutputSize (const char* tex
 	return { 0, 0 };
     }
     return { w, h };
+}
+
+glm::ivec2 WallpaperEngine::Render::Wallpapers::parseClickFrames (const char* text) {
+    if (text == nullptr) {
+	return { 0, 0 };
+    }
+    int first = 0, last = 0, end = 0;
+    const size_t length = strlen (text);
+    if (sscanf (text, "%d%n", &first, &end) == 1 && static_cast<size_t> (end) == length) {
+	last = first;
+    } else if (sscanf (text, "%d-%d%n", &first, &last, &end) != 2 || static_cast<size_t> (end) != length) {
+	return { 0, 0 };
+    }
+    if (first < 1 || last < first) {
+	return { 0, 0 };
+    }
+    return { first, last };
 }
 
 glm::ivec2 CScene::largestOutputSize () const {
@@ -1762,6 +1789,8 @@ const glm::vec2* CScene::getMousePosition () const { return &this->m_mousePositi
 const glm::vec2* CScene::getMousePositionLast () const { return &this->m_mousePositionLast; }
 
 const glm::vec2* CScene::getMousePositionNormalized () const { return &this->m_mousePositionNormalized; }
+
+const glm::vec4* CScene::getPointerState () const { return &this->m_pointerState; }
 
 const glm::vec2* CScene::getParallaxDisplacement () const { return &this->m_parallaxDisplacement; }
 

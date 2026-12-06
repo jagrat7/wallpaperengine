@@ -682,7 +682,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/RenderOrder.cpp
         src/WallpaperEngine/Testing/Cases/ScriptTimers.cpp
         src/WallpaperEngine/Testing/Cases/SceneWalks.cpp
-        src/WallpaperEngine/Testing/Cases/EngineUniforms.cpp)
+        src/WallpaperEngine/Testing/Cases/EngineUniforms.cpp
+        src/WallpaperEngine/Testing/Cases/MouseHook.cpp)
 endif()
 
 add_library(

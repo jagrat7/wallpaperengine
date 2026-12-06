@@ -27,5 +27,14 @@ namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
  * genericimage shaders read the layer alpha from g_UserAlpha, so only the layer's own material
  * passes take it
  */
+/**
+ * g_PointerState: x and y hold 1 while the left button is down, z is 1 only on the frame it went
+ * down and w stays 0 (0x1400d8250, case 0x6a, from the button bits at +0xa4)
+ *
+ * @param down Whether the left button is held this frame
+ * @param wasDown Whether it was held on the frame before
+ */
+[[nodiscard]] glm::vec4 pointerState (bool down, bool wasDown);
+
 [[nodiscard]] constexpr bool userAlphaFromLayer (const bool effectPass) { return !effectPass; }
 } // namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms

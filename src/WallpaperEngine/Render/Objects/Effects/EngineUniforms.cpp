@@ -11,4 +11,9 @@ glm::mat4 textureProjection (const glm::mat4& screenMvp, const glm::vec4& rect) 
 
     return flip * screenMvp * quadToScene;
 }
+
+glm::vec4 pointerState (const bool down, const bool wasDown) {
+    const float held = down ? 1.0f : 0.0f;
+    return { held, held, down && !wasDown ? 1.0f : 0.0f, 0.0f };
+}
 } // namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms

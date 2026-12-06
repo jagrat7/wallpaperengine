@@ -95,3 +95,10 @@ TEST_CASE ("the inverse puts the pointer on the texel under it on a scaled, offs
     const glm::vec2 viaIdentity = pointerToLayerUv (glm::mat4 (1.0f), pointer);
     CHECK_FALSE (std::abs (viaIdentity.x - 0.1f) < 0.05f);
 }
+
+TEST_CASE ("g_PointerState marks the frame the button goes down and holds while it stays down", "[uniforms]") {
+    CHECK (EngineUniforms::pointerState (false, false) == glm::vec4 (0, 0, 0, 0));
+    CHECK (EngineUniforms::pointerState (true, false) == glm::vec4 (1, 1, 1, 0));
+    CHECK (EngineUniforms::pointerState (true, true) == glm::vec4 (1, 1, 0, 0));
+    CHECK (EngineUniforms::pointerState (false, true) == glm::vec4 (0, 0, 0, 0));
+}
