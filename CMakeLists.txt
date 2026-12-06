@@ -348,7 +348,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Api/CommandClient.cpp
     src/WallpaperEngine/Api/CommandClient.h
     src/WallpaperEngine/Api/CommandDispatcher.cpp
-    src/WallpaperEngine/Api/Lane.cpp
+    src/WallpaperEngine/Api/ShowRecord.cpp
     src/WallpaperEngine/Api/CommandDispatcher.h
     src/WallpaperEngine/Api/CommandServer.cpp
     src/WallpaperEngine/Api/CommandServer.h

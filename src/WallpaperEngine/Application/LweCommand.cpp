@@ -66,23 +66,6 @@ std::string number (const nlohmann::json& value) {
     return buffer;
 }
 
-std::string duration (const int64_t seconds) {
-    const auto hours = static_cast<long long> (seconds / 3600);
-    const auto minutes = static_cast<long long> (seconds % 3600 / 60);
-    const auto rest = static_cast<long long> (seconds % 60);
-    char buffer[64];
-
-    if (hours > 0) {
-	std::snprintf (buffer, sizeof (buffer), "%lldh %02lldm %02llds", hours, minutes, rest);
-    } else if (minutes > 0) {
-	std::snprintf (buffer, sizeof (buffer), "%lldm %02llds", minutes, rest);
-    } else {
-	std::snprintf (buffer, sizeof (buffer), "%llds", rest);
-    }
-
-    return buffer;
-}
-
 std::string joined (const std::vector<std::string>& parts) {
     std::string result;
 
@@ -265,29 +248,6 @@ std::string statusText (const nlohmann::json& status) {
 	onScreen = "nothing";
     }
 
-    const auto& rotation = section (status, "rotation");
-    const auto order = text (rotation, "order");
-    std::vector<std::string> playlist;
-
-    if (const auto label = text (rotation, "label"); !label.empty ()) {
-	playlist.push_back (label);
-    }
-
-    if (!order.empty ()) {
-	playlist.push_back (order);
-    }
-
-    if (order != "static") {
-	const auto* enabled = member (rotation, "enabled");
-	const auto* next = member (rotation, "next_in_s");
-
-	if (enabled != nullptr && enabled->is_boolean () && !enabled->get<bool> ()) {
-	    playlist.push_back ("paused");
-	} else if (next != nullptr && next->is_number_integer () && next->get<int64_t> () >= 0) {
-	    playlist.push_back ("next in " + duration (next->get<int64_t> ()));
-	}
-    }
-
     const auto& outputs = section (status, "outputs");
     const bool released = text (outputs, "state") == "released";
     std::string screens = "on";
@@ -316,8 +276,8 @@ std::string statusText (const nlohmann::json& status) {
 	}
     }
 
-    return line (released ? "last shown" : "on screen", onScreen) + line ("playlist", joined (playlist))
-	+ line ("screens", screens) + line ("version", runningVersion (status)) + line ("settings", joined (settings));
+    return line (released ? "last shown" : "on screen", onScreen) + line ("screens", screens)
+	+ line ("version", runningVersion (status)) + line ("settings", joined (settings));
 }
 
 std::optional<std::string> versionMismatch (const nlohmann::json& status, const std::string& installed) {

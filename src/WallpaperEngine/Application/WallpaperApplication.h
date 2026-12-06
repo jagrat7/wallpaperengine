@@ -3,8 +3,6 @@
 
 #include <chrono>
 
-#include <random>
-
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/BootGuard.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
@@ -22,11 +20,9 @@
 
 #include "WallpaperEngine/Api/CommandDispatcher.h"
 #include "WallpaperEngine/Api/CommandServer.h"
-#include "WallpaperEngine/Api/Lane.h"
+#include "WallpaperEngine/Api/ShowRecord.h"
 #include "WallpaperEngine/Data/Model/Types.h"
 #include "WallpaperEngine/Media/MediaSource.h"
-
-#include <set>
 
 namespace WallpaperEngine::Application {
 
@@ -188,7 +184,7 @@ private:
     /** execute one validated command; may respond more than once (accepted, then done) */
     void handleApiCommand (int client, const Api::Command& command);
     [[nodiscard]] nlohmann::json apiStatus () const;
-    /** The id status reports as current: the lane's, else the first screen's background folder name. */
+    /** The id status reports as current: the shown one, else the first screen's background folder name. */
     [[nodiscard]] std::string statusCurrentId () const;
     /** The title of the first screen's loaded project, or of the default one; none while nothing is loaded. */
     [[nodiscard]] std::optional<std::string> loadedTitle () const;
@@ -201,46 +197,18 @@ private:
      */
     void apiShow (int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args);
     /**
-     * The shared core of every wallpaper swap (apiShow, rotation advance, prev): applies
-     * the per-show vocabulary from args, rebuilds all screens, rolls back on failure.
+     * The shared core of every wallpaper swap (apiShow, state restore): applies the
+     * per-show vocabulary from args, rebuilds all screens, rolls back on failure.
      * The path must already be resolved+preflighted and a viewport made current.
      * Returns false with `error` filled instead of throwing.
      */
-    bool applyShowCore (
-	const std::filesystem::path& path, const nlohmann::json& args, bool recordHistory, std::string& error
-    );
-    void apiRotateSet (int client, int64_t requestId, const nlohmann::json& args);
-    /** rotate-set shim: binds lane all to playlist default with the legacy set args */
-    void applyRotateSet (const nlohmann::json& args);
-    void apiPlaylistSet (int client, int64_t requestId, const nlohmann::json& args);
-    void apiLanesSet (int client, int64_t requestId, const nlohmann::json& args);
-    /** the set-fit verb: writes the lane layer of the fit window and applies it live */
+    bool applyShowCore (const std::filesystem::path& path, const nlohmann::json& args, std::string& error);
+    /** the set-fit verb: writes the fit window of the wallpaper on screen and applies it live */
     void apiSetFit (int client, int64_t requestId, const nlohmann::json& args);
-    void apiScheduleSet (int client, int64_t requestId, const nlohmann::json& args);
-    /** Bind the lane to `slug`: a new walk and, per applySet, a new play. */
-    void bindLane (Api::Lane& lane, const std::string& slug, bool enabled, std::chrono::steady_clock::time_point now);
-    /** The local minute of the day, 0..1439. */
-    [[nodiscard]] static int localMinute ();
-    /** The schedule's pending switch, if any: rebind and show the new playlist's first item. */
-    Api::PendingSwitch applyPendingSchedule (std::string& error);
-    bool showLaneEntry (std::string& error);
-    void tickSchedule ();
-    /** the wallpaper layer (this show's args) composed with the lane layer */
-    [[nodiscard]] WallpaperEngine::Render::WallpaperState::Fit effectiveFit () const;
-    [[nodiscard]] WallpaperEngine::Render::WallpaperState::Fit effectiveFit (const Api::Lane& lane) const;
-    /** hands the composed fit window to every wallpaper on screen; no rebuild */
+    /** hands the fit window to every wallpaper on screen; no rebuild */
     void applyFitWindow ();
-    /** the one lane bound to every screen today */
-    Api::Lane& lane ();
-    [[nodiscard]] const Api::Lane& lane () const;
-    Api::Playlist& playlistOf (const Api::Lane& lane);
-    /** the playlist stored under `slug`, created empty (and named) on first use */
-    Api::Playlist& playlist (const std::string& slug);
-    [[nodiscard]] const Api::Playlist& playlistOf (const Api::Lane& lane) const;
-    void captureLook (Api::Lane& lane, const nlohmann::json& args) const;
-    [[nodiscard]] nlohmann::json laneCanvas () const;
     /**
-     * Runtime state persistence: in daemon mode the engine writes its own durable state (current show, rotation set,
+     * Runtime state persistence: in daemon mode the engine writes its own durable state (current show,
      * playback/audio/policy toggles) after every mutating verb and restores it on an idle daemon boot, so a service
      * restart is invisible without any client.
      */
@@ -254,11 +222,6 @@ private:
      *  touch a previous boot's record */
     bool m_bootHistoryArmed = false;
     BootGuard m_bootGuard;
-    bool releaseHold (const std::string& cmd, const nlohmann::json& args, bool ok);
-    bool apiRotationAdvance (std::string& error);
-    [[nodiscard]] size_t apiRotationPick ();
-
-    void tickApiRotation ();
     enum class ReleaseReason { Live, Verb, Deadman, Fullscreen, AppCondition };
     bool apiReleaseOutputs (ReleaseReason reason, std::string& error);
     bool apiAcquireOutputs (std::string& error);
@@ -295,23 +258,7 @@ private:
      */
     void takeScreenshot (const std::filesystem::path& filename) const;
 
-    struct ActivePlaylist {
-	ApplicationContext::PlaylistDefinition definition;
-	std::vector<std::size_t> order;
-	std::size_t orderIndex = 0;
-	std::chrono::steady_clock::time_point nextSwitch;
-	std::chrono::steady_clock::time_point lastUpdate;
-	std::set<std::size_t> failedIndices;
-    };
-
-    void initializePlaylists ();
-    void updatePlaylists ();
-    void advancePlaylist (
-	const std::string& screen, ActivePlaylist& playlist, const std::chrono::steady_clock::time_point& now
-    );
-    bool selectNextCandidate (ActivePlaylist& playlist, std::size_t& outOrderIndex);
     bool preflightWallpaper (const std::string& path);
-    std::vector<std::size_t> buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition);
     void ensureBrowserForProject (const Project& project);
     void ensureAudioForProject (const Project& project);
     void buildWallpapers ();
@@ -325,7 +272,10 @@ private:
     std::map<std::string, ProjectUniquePtr> m_backgrounds {};
     /** The title status reports while the outputs are released and no project is loaded */
     Api::ShownTitle m_shownTitle {};
-    std::map<std::string, ActivePlaylist> m_activePlaylists {};
+    /** The show on screen: id, UI id and args, persisted and reported by status */
+    Api::ShowRecord m_current {};
+    /** The fit window of the wallpaper on screen, from the show's fit arg or set-fit */
+    Api::Fit m_fit {};
 
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Detectors::AudioPlayingDetector> m_audioDetector = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::AudioContext> m_audioContext = nullptr;
@@ -351,18 +301,6 @@ private:
 	glm::vec4 cc;
 	float timescale;
     } m_showDefaults {};
-    std::map<std::string, Api::Lane> m_lanes { { "all", Api::Lane {} } };
-    Api::Schedule m_schedule;
-    /** the pending playlist already reported missing, so the log says it once */
-    std::string m_scheduleMissing;
-    std::map<std::string, Api::Playlist> m_playlists { { "default", Api::Playlist {} } };
-    std::map<std::string, Api::Group> m_groups { { "all", Api::Group {} } };
-    /** playlist-set parts collected until the last one lands, keyed by slug */
-    struct PlaylistParts {
-	int of = 1;
-	std::vector<nlohmann::json> pieces;
-    };
-    std::map<std::string, PlaylistParts> m_playlistParts;
     std::chrono::steady_clock::time_point m_lastPing {};
     bool m_pingSeen = false;
     struct {
@@ -381,7 +319,6 @@ private:
     /** filled by setupBrowser; the scheme universe CEF gets registered with */
     std::vector<WebLibraryEntry> m_webLibrary {};
     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
-    std::mt19937 m_playlistRng { std::random_device {}() };
     bool m_isPaused = false;
     bool m_screenShotTaken = false;
     std::atomic<bool> m_reloadPropertiesRequested { false };

@@ -152,7 +152,6 @@ WallpaperApplication::WallpaperApplication (ApplicationContext& context) : m_con
     this->loadBackgrounds ();
     this->setupProperties ();
     this->setupBrowser ();
-    this->initializePlaylists ();
 }
 
 void WallpaperApplication::initializeSubsystems () {
@@ -169,14 +168,7 @@ AssetLocatorUniquePtr WallpaperApplication::setupAssetLocator (const std::string
 void WallpaperApplication::loadBackgrounds () {
     if (this->m_context.settings.render.mode == ApplicationContext::NORMAL_WINDOW
 	|| this->m_context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW) {
-	auto path = this->m_context.settings.general.defaultBackground;
-
-	if (this->m_context.settings.general.defaultPlaylist.has_value ()
-	    && !this->m_context.settings.general.defaultPlaylist->items.empty ()) {
-	    path = this->m_context.settings.general.defaultPlaylist->items.front ();
-	}
-
-	this->m_backgrounds["default"] = this->loadBackground (path);
+	this->m_backgrounds["default"] = this->loadBackground (this->m_context.settings.general.defaultBackground);
 	return;
     }
 
@@ -253,7 +245,6 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 
     // when a background is loaded, reset the screenshot variables
     // this allows taking screenshots after a background changes
-    // useful for playlists
     if (this->m_context.settings.screenshot.take) {
 	this->m_nextFrameScreenshot = this->m_context.settings.screenshot.delay;
 
@@ -267,82 +258,6 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
     auto project = WallpaperEngine::Data::Parsers::ProjectParser::parse (json, std::move (container));
     project->fromPackage = std::filesystem::exists (std::filesystem::path (bg) / "scene.pkg");
     return project;
-}
-
-std::vector<std::size_t>
-WallpaperApplication::buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition) {
-    std::vector<std::size_t> order (definition.items.size ());
-    std::iota (order.begin (), order.end (), 0);
-
-    if (definition.settings.order == "random") {
-	std::shuffle (order.begin (), order.end (), this->m_playlistRng);
-    }
-
-    return order;
-}
-
-void WallpaperApplication::initializePlaylists () {
-    const bool hasDefaultPlaylist = this->m_context.settings.general.defaultPlaylist.has_value ();
-    const bool hasScreenPlaylists = !this->m_context.settings.general.screenPlaylists.empty ();
-
-    if (!hasDefaultPlaylist && !hasScreenPlaylists) {
-	return;
-    }
-
-    const auto now = std::chrono::steady_clock::now ();
-
-    auto registerPlaylist = [this, now] (
-				const std::string& key, const ApplicationContext::PlaylistDefinition& playlist,
-				std::optional<std::filesystem::path> currentPath
-			    ) {
-	if (playlist.items.empty ()) {
-	    return;
-	}
-
-	ActivePlaylist state;
-
-	state.definition = playlist;
-	state.order = this->buildPlaylistOrder (playlist);
-
-	if (state.order.empty ()) {
-	    return;
-	}
-
-	if (currentPath.has_value ()) {
-	    state.orderIndex = 0;
-
-	    for (std::size_t i = 0; i < state.order.size (); i++) {
-		if (playlist.items[state.order[i]] == currentPath.value ()) {
-		    state.orderIndex = i;
-		    break;
-		}
-	    }
-	}
-
-	const uint32_t delayMinutes = std::max<uint32_t> (1, state.definition.settings.delayMinutes);
-	state.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	state.lastUpdate = now;
-
-	this->m_activePlaylists.insert_or_assign (key, std::move (state));
-    };
-
-    if (hasDefaultPlaylist
-	&& (this->m_context.settings.render.mode == ApplicationContext::NORMAL_WINDOW
-	    || this->m_context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW)) {
-	const auto& playlist = this->m_context.settings.general.defaultPlaylist.value ();
-	const auto currentPath = playlist.items.empty ()
-	    ? std::optional<std::filesystem::path> { this->m_context.settings.general.defaultBackground }
-	    : std::optional<std::filesystem::path> { playlist.items.front () };
-	registerPlaylist ("default", playlist, currentPath);
-    }
-
-    for (const auto& [screen, playlist] : this->m_context.settings.general.screenPlaylists) {
-	const auto current = this->m_context.settings.general.screenBackgrounds.find (screen);
-	const auto currentPath = current != this->m_context.settings.general.screenBackgrounds.end ()
-	    ? std::optional<std::filesystem::path> { current->second }
-	    : std::nullopt;
-	registerPlaylist (screen, playlist, currentPath);
-    }
 }
 
 void WallpaperApplication::ensureBrowserForProject (const Project& project) {
@@ -434,149 +349,6 @@ bool WallpaperApplication::preflightWallpaper (const std::string& path) {
     } catch (const std::exception& e) {
 	sLog.error ("Preflight failed for ", path, ": ", e.what ());
 	return false;
-    }
-}
-
-bool WallpaperApplication::selectNextCandidate (ActivePlaylist& playlist, std::size_t& outOrderIndex) {
-    if (playlist.order.empty ()) {
-	return false;
-    }
-
-    std::size_t attempts = 0;
-    std::size_t candidateOrderIndex = outOrderIndex;
-
-    while (attempts < playlist.order.size ()) {
-	const auto candidateIndex = playlist.order[candidateOrderIndex];
-
-	if (!playlist.failedIndices.contains (candidateIndex)) {
-	    outOrderIndex = candidateOrderIndex;
-	    return true;
-	}
-
-	attempts++;
-	candidateOrderIndex = (candidateOrderIndex + 1) % playlist.order.size ();
-    }
-
-    return false;
-}
-
-void WallpaperApplication::advancePlaylist (
-    const std::string& screen, ActivePlaylist& playlist, const std::chrono::steady_clock::time_point& now
-) {
-    if (playlist.order.empty ()) {
-	return;
-    }
-
-    playlist.orderIndex = (playlist.orderIndex + 1) % playlist.order.size ();
-
-    if (playlist.orderIndex == 0 && playlist.definition.settings.order == "random") {
-	std::shuffle (playlist.order.begin (), playlist.order.end (), this->m_playlistRng);
-    }
-
-    std::size_t candidateOrderIndex = playlist.orderIndex;
-
-    if (!this->selectNextCandidate (playlist, candidateOrderIndex)) {
-	sLog.error ("All playlist items failed for ", screen, ", keeping current wallpaper");
-	const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	return;
-    }
-
-    const auto candidateIndex = playlist.order[candidateOrderIndex];
-    const auto& candidatePath = playlist.definition.items[candidateIndex];
-
-    if (!this->preflightWallpaper (candidatePath.string ())) {
-	playlist.failedIndices.insert (candidateIndex);
-
-	if (!this->selectNextCandidate (playlist, candidateOrderIndex)) {
-	    sLog.error ("All playlist items failed for ", screen, ", keeping current wallpaper");
-	    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	    return;
-	}
-    }
-
-    playlist.orderIndex = candidateOrderIndex;
-    const auto& nextPath = playlist.definition.items[playlist.order[playlist.orderIndex]];
-
-    bool loaded = false;
-
-    try {
-	if (!this->makeAnyViewportCurrent ()) {
-	    sLog.error ("Cannot switch playlist on ", screen, ": no active viewport");
-	    throw std::runtime_error ("No viewport available");
-	}
-
-	auto project = this->loadBackground (nextPath.string ());
-
-	this->setupPropertiesForProject (*project);
-	this->ensureBrowserForProject (*project);
-	this->ensureAudioForProject (*project);
-
-	this->m_backgrounds[screen] = std::move (project);
-
-	const auto scalingIt = this->m_context.settings.general.screenScalings.find (screen);
-	const auto clampIt = this->m_context.settings.general.screenClamps.find (screen);
-	const auto scaling = scalingIt != this->m_context.settings.general.screenScalings.end ()
-	    ? scalingIt->second
-	    : this->m_context.settings.render.window.scalingMode;
-	const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
-	    ? clampIt->second
-	    : this->m_context.settings.render.window.clamp;
-
-	if (this->m_renderContext) {
-	    this->m_renderContext->setWallpaper (
-		screen,
-		WallpaperEngine::Render::CWallpaper::fromWallpaper (
-		    *this->m_backgrounds[screen]->wallpaper, *this->m_renderContext, *this->m_audioContext,
-		    this->m_webHelper.get (), scaling, clamp
-		)
-	    );
-	    // a legacy advance carries no show args: the wallpaper layer is identity
-	    this->lane ().look.fit = {};
-	    this->applyFitWindow ();
-	}
-
-	this->m_context.settings.general.screenBackgrounds[screen] = nextPath;
-	loaded = true;
-    } catch (const std::exception& e) {
-	sLog.error ("Failed to advance playlist on ", screen, ": ", e.what ());
-    }
-
-    if (!loaded) {
-	playlist.failedIndices.insert (playlist.order[playlist.orderIndex]);
-
-	// Keep current position; next timer tick will retry advancement
-	sLog.error ("Failed to load wallpaper for ", screen, ", will retry on next cycle");
-    }
-
-    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-}
-
-void WallpaperApplication::updatePlaylists () {
-    if (this->m_activePlaylists.empty ()) {
-	return;
-    }
-
-    const auto now = std::chrono::steady_clock::now ();
-
-    for (auto& [screen, playlist] : this->m_activePlaylists) {
-	playlist.lastUpdate = now;
-
-	if (playlist.definition.settings.mode != "timer") {
-	    continue;
-	}
-
-	if (playlist.definition.items.size () <= 1) {
-	    continue;
-	}
-
-	if (!this->m_bootGuard.playlistTimerMayAdvance (playlist.nextSwitch, now)) {
-	    continue;
-	}
-
-	this->advancePlaylist (screen, playlist, now);
     }
 }
 
@@ -1050,8 +822,8 @@ void WallpaperApplication::buildWallpapers () {
 	    ? clampIt->second
 	    : this->m_context.settings.render.window.clamp;
 
-	const std::string groupKey = this->lane ().id + "|" + effectivePath + "|"
-	    + std::to_string (static_cast<int> (scaling)) + "|" + std::to_string (static_cast<uint32_t> (clamp));
+	const std::string groupKey = effectivePath + "|" + std::to_string (static_cast<int> (scaling)) + "|"
+	    + std::to_string (static_cast<uint32_t> (clamp));
 
 	if (mirrorGroups.find (groupKey) == mirrorGroups.end ()) {
 	    mirrorGroupOrder.push_back (groupKey);
@@ -1227,18 +999,6 @@ void WallpaperApplication::render () {
 	    return;
 	}
 	m_renderContext->setPause (false);
-
-	// account for paused duration in playlist timers
-	const auto pausedNow = std::chrono::steady_clock::now ();
-	const auto pausedDuration = pausedNow - this->m_pauseStart;
-
-	for (auto& [_, playlist] : this->m_activePlaylists) {
-	    if (!playlist.definition.settings.updateOnPause) {
-		playlist.nextSwitch += pausedDuration;
-		playlist.lastUpdate += pausedDuration;
-	    }
-	}
-
 	this->m_isPaused = false;
     } else {
 	// update g_Daytime
@@ -1334,8 +1094,6 @@ void WallpaperApplication::render () {
 	}
     }
 
-    this->updatePlaylists ();
-
     if (!this->m_context.settings.screenshot.take || this->m_screenShotTaken == true) {
 	return;
     }
@@ -1413,9 +1171,6 @@ void WallpaperApplication::processApiRequests () {
 
 	// every verb that changes durable state re-persists it; readers/diagnostics do not
 	static const std::set<std::string> MUTATING_VERBS = { "show",
-							      "rotate-set",
-							      "next",
-							      "prev",
 							      "pause",
 							      "resume",
 							      "set-fps",
@@ -1429,10 +1184,7 @@ void WallpaperApplication::processApiRequests () {
 							      "set-fullscreen-ignore",
 							      "set-tuning",
 							      "set-app-conditions",
-							      "playlist-set",
-							      "lanes-set",
-							      "set-fit",
-							      "schedule-set" };
+							      "set-fit" };
 
 	if (MUTATING_VERBS.find (outcome.command->cmd) != MUTATING_VERBS.end ()) {
 	    this->persistRuntimeState ();
@@ -1453,17 +1205,6 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	this->markBootSurvived (true);
 	this->m_context.state.general.keepRunning = false;
 	return;
-    }
-
-    if ((command.cmd == "show" || command.cmd == "next" || command.cmd == "prev") && command.args.contains ("lane")) {
-	const auto name = command.args["lane"].get<std::string> ();
-
-	if (this->m_lanes.find (name) == this->m_lanes.end ()) {
-	    this->m_commandServer->respond (
-		client, Api::CommandDispatcher::failure (command.id, "unknown lane: " + name)
-	    );
-	    return;
-	}
     }
 
     if (command.cmd == "show") {
@@ -1489,123 +1230,8 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	return;
     }
 
-    if (command.cmd == "rotate-set") {
-	this->apiRotateSet (client, command.id, command.args);
-	return;
-    }
-
-    if (command.cmd == "playlist-set") {
-	this->apiPlaylistSet (client, command.id, command.args);
-	return;
-    }
-
-    if (command.cmd == "lanes-set") {
-	this->apiLanesSet (client, command.id, command.args);
-	return;
-    }
-
     if (command.cmd == "set-fit") {
 	this->apiSetFit (client, command.id, command.args);
-	return;
-    }
-
-    if (command.cmd == "schedule-set") {
-	this->apiScheduleSet (client, command.id, command.args);
-	return;
-    }
-
-    if (command.cmd == "next" || command.cmd == "prev") {
-	if (this->m_bootGuard.holdsShow (command.cmd, command.args)) {
-	    this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "held", true } }));
-	    return;
-	}
-
-	// transport verbs: ack-then-done like show - a heavy scene loads for seconds
-	const auto backEntry = Api::backTarget (this->lane (), this->playlistOf (this->lane ()));
-
-	if (command.cmd == "prev" && !backEntry.has_value ()) {
-	    this->m_commandServer->respond (
-		client, Api::CommandDispatcher::failure (command.id, "nothing to go back to")
-	    );
-	    return;
-	}
-
-	this->m_commandServer->respond (client, Api::CommandDispatcher::accepted (command.id));
-
-	std::string error;
-	bool ok = false;
-
-	if (this->m_releaseReason != ReleaseReason::Live && !this->apiAcquireOutputs (error)) {
-	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, error));
-	    return;
-	}
-
-	// a boundary crossed since the last advance: the step lands on the new playlist
-	if (const auto landed = this->applyPendingSchedule (error); landed != Api::PendingSwitch::Nothing) {
-	    const bool shown = landed == Api::PendingSwitch::Shown;
-	    this->releaseHold (command.cmd, command.args, shown);
-
-	    if (shown) {
-		this->m_commandServer->respond (
-		    client, Api::CommandDispatcher::done (command.id, { { "id", this->lane ().current.id } })
-		);
-	    } else {
-		this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, error));
-	    }
-
-	    return;
-	}
-
-	const auto aheadEntry = command.cmd == "next" ? Api::forwardTarget (this->lane ()) : std::nullopt;
-
-	if (command.cmd == "next" && !aheadEntry.has_value ()) {
-	    ok = this->apiRotationAdvance (error);
-	} else {
-	    // a step through history: shown without a new record, then the books move
-	    const auto entry = command.cmd == "next" ? *aheadEntry : *backEntry;
-	    const auto before = this->lane ().current;
-	    const auto path = resolveLibraryBackground (entry.id);
-
-	    if (!path.has_value () || !this->preflightWallpaper (path->string ())) {
-		// a wallpaper that left the library leaves the books too, so the next press moves on
-		if (command.cmd == "next") {
-		    this->lane ().forward.pop_front ();
-		} else if (this->playlistOf (this->lane ()).order != "static" && !this->lane ().history.empty ()) {
-		    // in static the target was a walk item, not history: nothing to drop
-		    this->lane ().history.pop_back ();
-		}
-
-		error = "history entry no longer resolves and was dropped: " + entry.id;
-	    } else if (!this->makeAnyViewportCurrent ()) {
-		error = "no active viewport to switch on";
-	    } else if (this->applyShowCore (*path, entry.args, false, error)) {
-		Api::restartCountdown (
-		    this->lane (), this->playlistOf (this->lane ()), std::chrono::steady_clock::now ()
-		);
-
-		if (command.cmd == "next") {
-		    Api::commitForward (this->lane (), before, entry);
-		} else {
-		    Api::commitBack (this->lane (), this->playlistOf (this->lane ()), before, entry);
-		}
-
-		ok = true;
-	    }
-	}
-
-	this->releaseHold (command.cmd, command.args, ok);
-
-	if (ok) {
-	    this->m_commandServer->respond (
-		client,
-		Api::CommandDispatcher::done (
-		    command.id, { { "id", this->lane ().current.id }, { "ui_id", this->lane ().current.uiId } }
-		)
-	    );
-	} else {
-	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, error));
-	}
-
 	return;
     }
 
@@ -1962,8 +1588,8 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 }
 
 std::string WallpaperApplication::statusCurrentId () const {
-    if (!this->lane ().current.id.empty ()) {
-	return this->lane ().current.id;
+    if (!this->m_current.id.empty ()) {
+	return this->m_current.id;
     }
 
     for (const auto& [screen, path] : this->m_context.settings.general.screenBackgrounds) {
@@ -2032,7 +1658,7 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     const auto& kept = this->m_releaseReason == ReleaseReason::Live ? none : this->m_shownTitle;
 
     result["current"] = { { "id", currentId },
-			  { "ui_id", this->lane ().current.uiId },
+			  { "ui_id", this->m_current.uiId },
 			  { "title", Api::statusTitle (kept, currentId, this->loadedTitle ()) } };
     result["outputs"] = { { "state", this->m_releaseReason == ReleaseReason::Live ? "live" : "released" },
 			  { "reason",
@@ -2043,56 +1669,6 @@ nlohmann::json WallpaperApplication::apiStatus () const {
 										       : "" },
 			  { "deadman_s", this->m_deadmanSeconds },
 			  { "ping_seen", this->m_pingSeen } };
-
-    const auto& lane = this->lane ();
-    const auto& playlist = this->playlistOf (lane);
-    const auto now = std::chrono::steady_clock::now ();
-    result["rotation"] = { { "enabled", lane.enabled },
-			   { "interval_s", playlist.intervalSeconds },
-			   { "next_in_s", Api::nextInSeconds (lane, playlist, now) },
-			   { "next_in_ms", Api::nextInMs (lane, playlist, now) },
-			   { "order", playlist.order },
-			   { "count", playlist.entries.size () },
-			   { "next_up", Api::aheadUp (lane, playlist) },
-			   { "label", playlist.label },
-			   { "history_depth", lane.history.size () } };
-    nlohmann::json lanes = nlohmann::json::array ();
-    for (const auto& [key, item] : this->m_lanes) {
-	auto block = Api::laneStatus (item, this->playlistOf (item), now);
-	block["canvas"] = this->laneCanvas ();
-	const auto composed = this->effectiveFit (item);
-	block["fit_effective"] = { { "zoom", composed.zoom }, { "pan_x", composed.panX }, { "pan_y", composed.panY } };
-
-	if (item.current.id.empty ()) {
-	    block["now"] = currentId;
-	}
-	lanes.push_back (block);
-    }
-    result["lanes"] = lanes;
-    {
-	const int minute = localMinute ();
-	nlohmann::json entries = nlohmann::json::array ();
-
-	for (const auto& entry : this->m_schedule.entries) {
-	    char at[16];
-	    std::snprintf (at, sizeof at, "%02d:%02d", entry.minute / 60, entry.minute % 60);
-	    entries.push_back ({ { "at", at }, { "playlist", entry.slug } });
-	}
-
-	result["schedule"]
-	    = { { "enabled", this->m_schedule.enabled },
-		{ "entries", entries },
-		{ "active", Api::scheduleSlugAt (this->m_schedule, minute) },
-		{ "is_day", Api::scheduleIsDay (this->m_schedule, minute) },
-		{ "next_boundary_s", std::max (-1, Api::scheduleMinutesToBoundary (this->m_schedule, minute) * 60) },
-		{ "held", this->m_schedule.held },
-		{ "pending", this->m_schedule.pending } };
-    }
-    nlohmann::json groups = nlohmann::json::array ();
-    for (const auto& [key, group] : this->m_groups) {
-	groups.push_back (Api::toJson (group));
-    }
-    result["groups"] = groups;
 
     result["app_condition"] = { { "behavior", this->m_appCondition.behavior },
 				{ "count", this->m_appCondition.names.size () },
@@ -2185,12 +1761,8 @@ nlohmann::json WallpaperApplication::apiStatus () const {
 	break;
     }
 
-    // the fit window: the wallpaper layer as this show set it, and what is on screen
-    // once the lane layer is composed in
-    const auto effective = this->effectiveFit ();
-    const auto& shown = this->lane ().look.fit;
-    result["fit"] = { { "zoom", shown.zoom }, { "pan_x", shown.panX }, { "pan_y", shown.panY } };
-    result["fit_effective"] = { { "zoom", effective.zoom }, { "pan_x", effective.panX }, { "pan_y", effective.panY } };
+    // the fit window of the wallpaper on screen, as the show or set-fit set it
+    result["fit"] = { { "zoom", this->m_fit.zoom }, { "pan_x", this->m_fit.panX }, { "pan_y", this->m_fit.panY } };
 
     return result;
 }
@@ -2252,7 +1824,7 @@ void WallpaperApplication::rebuildForCurrentBackgrounds () {
 void WallpaperApplication::apiShow (
     int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args
 ) {
-    if (this->m_bootGuard.holdsShow ("show", args)) {
+    if (this->m_bootGuard.holdsShow (args)) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "held", true } }));
 	return;
     }
@@ -2293,31 +1865,19 @@ void WallpaperApplication::apiShow (
 
     std::string error;
 
-    // the lane selector addressed this verb; it is not part of the wallpaper's look
-    nlohmann::json showArgs = args;
-    showArgs.erase ("lane");
-
-    const std::string beforeId = Api::displayId (this->lane ().current);
-
-    if (!this->applyShowCore (*path, showArgs, true, error)) {
+    if (!this->applyShowCore (*path, args, error)) {
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, std::string ("show failed: ") + error)
 	);
 	return;
     }
 
-    // a manual show of another wallpaper restarts the rotation countdown (watcher parity:
-    // show-request stamped the rotation clock); a re-show of the same id is a refresh
-    if (beforeId != Api::displayId (this->lane ().current)) {
-	Api::restartCountdown (this->lane (), this->playlistOf (this->lane ()), std::chrono::steady_clock::now ());
-    }
-
-    this->releaseHold ("show", args, true);
+    this->m_bootGuard.release (args, true);
     this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "path", path->string () } }));
 }
 
 bool WallpaperApplication::applyShowCore (
-    const std::filesystem::path& path, const nlohmann::json& args, const bool recordHistory, std::string& error
+    const std::filesystem::path& path, const nlohmann::json& args, std::string& error
 ) {
     this->m_context.settings.render.debug.skipObjects.clear ();
 
@@ -2353,7 +1913,7 @@ bool WallpaperApplication::applyShowCore (
     const auto previousProperties = this->m_context.settings.general.properties;
     const auto previousScalings = this->m_context.settings.general.screenScalings;
     const auto previousClamps = this->m_context.settings.general.screenClamps;
-    const auto previousFit = this->lane ().look.fit;
+    const auto previousFit = this->m_fit;
     const auto previousVolume = this->m_context.settings.audio.volume;
     const auto previousAudioProcessing = this->m_context.settings.audio.audioprocessing;
     const auto previousMouse = this->m_context.settings.mouse.enabled;
@@ -2457,7 +2017,7 @@ bool WallpaperApplication::applyShowCore (
 
     // the wallpaper layer of the fit window: omitted means identity, set before the
     // rebuild so buildWallpapers applies it, rolled back with the show
-    this->lane ().look.fit = args.contains ("fit") ? Api::fitFromJson (args["fit"]) : Api::Fit {};
+    this->m_fit = args.contains ("fit") ? Api::fitFromJson (args["fit"]) : Api::Fit {};
 
     // read at scene load, so set before the rebuild; rolled back with the show
     auto& quality = this->m_context.settings.render.quality;
@@ -2496,7 +2056,7 @@ bool WallpaperApplication::applyShowCore (
 	this->m_context.settings.general.properties = previousProperties;
 	this->m_context.settings.general.screenScalings = previousScalings;
 	this->m_context.settings.general.screenClamps = previousClamps;
-	this->lane ().look.fit = previousFit;
+	this->m_fit = previousFit;
 	this->m_context.settings.audio.volume = previousVolume;
 	this->m_context.state.audio.volume = previousVolume;
 	this->m_context.settings.audio.audioprocessing = previousAudioProcessing;
@@ -2515,393 +2075,12 @@ bool WallpaperApplication::applyShowCore (
 	return false;
     }
 
-    // the swap is live: record identity + history. History keeps the FULL show record
-    // (args included) so `prev` restores the wallpaper's look, not just its id. prev
-    // itself applies with recordHistory=false - it consumes history, never grows it.
-    Api::Entry shown;
-    shown.id = path.filename ().string ();
-    shown.uiId = args.contains ("ui_id") ? args["ui_id"].get<std::string> () : "";
-    shown.args = args;
-    Api::recordShow (this->lane (), shown, recordHistory);
-
-    // static: a click chooses the item, so the cursor follows it; other orders detour
-    if (this->playlistOf (this->lane ()).order == "static") {
-	Api::seatCursor (this->lane (), Api::displayId (shown));
-    }
-
-    this->captureLook (this->lane (), args);
+    // the swap is live: record the FULL show (args included) so a restart restores the
+    // wallpaper's look, not just its id
+    this->m_current = { .id = path.filename ().string (),
+			.uiId = args.contains ("ui_id") ? args["ui_id"].get<std::string> () : "",
+			.args = args };
     return true;
-}
-
-void WallpaperApplication::apiRotateSet (int client, int64_t requestId, const nlohmann::json& args) {
-    this->applyRotateSet (args);
-    this->m_commandServer->respond (
-	client,
-	Api::CommandDispatcher::done (
-	    requestId,
-	    { { "count", this->playlistOf (this->lane ()).entries.size () }, { "enabled", this->lane ().enabled } }
-	)
-    );
-}
-
-void WallpaperApplication::applyRotateSet (const nlohmann::json& args) {
-    Api::Playlist incoming;
-    incoming.slug = "default";
-
-    if (args.contains ("entries")) {
-	for (const auto& entry : args["entries"]) {
-	    Api::Entry item;
-	    item.id = entry["id"].get<std::string> ();
-	    item.uiId = entry.contains ("ui_id") ? entry["ui_id"].get<std::string> () : "";
-	    item.args = entry;
-	    incoming.entries.push_back (item);
-	}
-    }
-
-    incoming.intervalSeconds = args.contains ("interval_s") ? args["interval_s"].get<int> () : 900;
-    incoming.order = args.contains ("order") ? args["order"].get<std::string> () : "shuffle";
-    incoming.avoidRepeat = !args.contains ("avoid_repeat") || args["avoid_repeat"].get<bool> ();
-    incoming.label = args.contains ("label") ? args["label"].get<std::string> () : "";
-
-    const bool enabled = args.contains ("enabled") && args["enabled"].get<bool> ();
-    auto& lane = this->lane ();
-    lane.playlistSlug = "default";
-    Api::applySet (lane, this->playlist ("default"), incoming, enabled, std::chrono::steady_clock::now ());
-
-    const auto& playlist = this->playlistOf (lane);
-    sLog.out (
-	"API: rotation set replaced - ", playlist.entries.size (), " entries, interval ", playlist.intervalSeconds,
-	"s, order ", playlist.order, lane.enabled ? ", ENABLED" : ", disabled"
-    );
-}
-
-namespace {
-constexpr std::size_t MAX_PENDING_PLAYLISTS = 16;
-} // namespace
-
-void WallpaperApplication::apiPlaylistSet (int client, int64_t requestId, const nlohmann::json& args) {
-    const auto slug = args["slug"].get<std::string> ();
-    const int part = args.contains ("part") ? args["part"].get<int> () : 1;
-    const int of = args.contains ("of") ? args["of"].get<int> () : 1;
-    auto pending = this->m_playlistParts.find (slug);
-
-    if (part == 1) {
-	if (pending == this->m_playlistParts.end () && this->m_playlistParts.size () >= MAX_PENDING_PLAYLISTS) {
-	    this->m_commandServer->respond (
-		client,
-		Api::CommandDispatcher::failure (requestId, "too many playlists mid-transfer; finish or restart one")
-	    );
-	    return;
-	}
-
-	pending = this->m_playlistParts.insert_or_assign (slug, PlaylistParts { .of = of }).first;
-    } else if (
-	pending == this->m_playlistParts.end () || pending->second.of != of
-	|| static_cast<int> (pending->second.pieces.size ()) + 1 != part
-    ) {
-	this->m_commandServer->respond (
-	    client,
-	    Api::CommandDispatcher::failure (
-		requestId,
-		"playlist-set part " + std::to_string (part) + " of " + std::to_string (of)
-		    + " arrived out of order; restart from part 1"
-	    )
-	);
-	return;
-    }
-
-    pending->second.pieces.push_back (args);
-
-    if (part < of) {
-	this->m_commandServer->respond (
-	    client, Api::CommandDispatcher::done (requestId, { { "slug", slug }, { "part", part }, { "of", of } })
-	);
-	return;
-    }
-
-    Api::Playlist incoming;
-    incoming.slug = slug;
-
-    for (const auto& piece : pending->second.pieces) {
-	for (const auto& entry : piece["entries"]) {
-	    Api::Entry item;
-	    item.id = entry["id"].get<std::string> ();
-	    item.uiId = entry.contains ("ui_id") ? entry["ui_id"].get<std::string> () : "";
-	    item.args = entry;
-	    incoming.entries.push_back (item);
-	}
-    }
-
-    const auto& last = pending->second.pieces.back ();
-    incoming.intervalSeconds = last.contains ("interval_s") ? last["interval_s"].get<int> () : 900;
-    incoming.order = last.contains ("order") ? last["order"].get<std::string> () : "shuffle";
-    incoming.avoidRepeat = !last.contains ("avoid_repeat") || last["avoid_repeat"].get<bool> ();
-    incoming.label = last.contains ("label") ? last["label"].get<std::string> () : "";
-    this->m_playlistParts.erase (pending);
-
-    auto& lane = this->lane ();
-    const bool bound = lane.playlistSlug == slug;
-
-    if (bound) {
-	Api::applySet (lane, this->playlist (slug), incoming, lane.enabled, std::chrono::steady_clock::now ());
-    } else {
-	this->playlist (slug) = incoming;
-    }
-
-    sLog.out (
-	"API: playlist ", slug, " set - ", incoming.entries.size (), " entries, interval ", incoming.intervalSeconds,
-	"s, order ", incoming.order, bound ? ", bound" : ", stored"
-    );
-    this->m_commandServer->respond (
-	client,
-	Api::CommandDispatcher::done (
-	    requestId, { { "slug", slug }, { "count", incoming.entries.size () }, { "bound", bound } }
-	)
-    );
-}
-
-void WallpaperApplication::apiLanesSet (int client, int64_t requestId, const nlohmann::json& args) {
-    for (const auto& item : args["lanes"]) {
-	const auto id = item["id"].get<std::string> ();
-
-	if (id != "all") {
-	    this->m_commandServer->respond (
-		client, Api::CommandDispatcher::failure (requestId, "only lane 'all' exists in this release")
-	    );
-	    return;
-	}
-
-	if (item.contains ("playlist")) {
-	    const auto slug = item["playlist"].get<std::string> ();
-
-	    if (this->m_playlists.find (slug) == this->m_playlists.end ()) {
-		this->m_commandServer->respond (
-		    client,
-		    Api::CommandDispatcher::failure (
-			requestId, "unknown playlist '" + slug + "': send playlist-set first"
-		    )
-		);
-		return;
-	    }
-	}
-    }
-
-    const auto now = std::chrono::steady_clock::now ();
-
-    for (const auto& item : args["lanes"]) {
-	auto& lane = this->lane ();
-	auto& group = this->m_groups["all"];
-	group.key = "all";
-
-	if (item.contains ("group")) {
-	    group.screens.clear ();
-
-	    for (const auto& screen : item["group"]) {
-		group.screens.push_back (
-		    { .make = screen.value ("make", ""),
-		      .model = screen.value ("model", ""),
-		      .serial = screen.value ("serial", ""),
-		      .name = screen.value ("name", "") }
-		);
-	    }
-	}
-
-	const auto slug = item.contains ("playlist") ? item["playlist"].get<std::string> () : lane.playlistSlug;
-	const bool enabled = item.contains ("enabled") ? item["enabled"].get<bool> () : lane.enabled;
-	const bool manual = item.value ("manual", false);
-	const auto before = lane.playlistSlug;
-
-	if (!Api::laneSet (lane, this->m_playlists, this->m_schedule, slug, enabled, manual, now)) {
-	    sLog.out ("API: lanes-set playlist ", slug, " ignored: the schedule owns the lane");
-	}
-
-	const bool rebind = lane.playlistSlug != before;
-
-	if (item.contains ("fit") && item["fit"].is_object ()) {
-	    const auto& fit = item["fit"];
-	    lane.fit.zoom = std::clamp (fit.value ("zoom", lane.fit.zoom), 1.0f, 2.0f);
-	    lane.fit.panX = std::clamp (fit.value ("pan_x", lane.fit.panX), -1.0f, 1.0f);
-	    lane.fit.panY = std::clamp (fit.value ("pan_y", lane.fit.panY), -1.0f, 1.0f);
-	}
-
-	sLog.out (
-	    "API: lane ", lane.id, rebind ? " bound to playlist " : " on playlist ", lane.playlistSlug, " (",
-	    this->playlistOf (lane).entries.size (), " entries)", lane.enabled ? ", ENABLED" : ", disabled"
-	);
-    }
-
-    this->applyFitWindow ();
-    const bool released = this->releaseHold ("lanes-set", args, true);
-
-    nlohmann::json lanes = nlohmann::json::array ();
-
-    for (const auto& [key, item] : this->m_lanes) {
-	lanes.push_back (Api::laneStatus (item, this->playlistOf (item), now));
-    }
-
-    this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "lanes", lanes } }));
-
-    if (BootGuard::showsAfterRelease (
-	    released, "lanes-set", this->m_releaseReason == ReleaseReason::Live, this->m_backgrounds.empty ()
-	)) {
-	std::string error;
-
-	if (!this->showLaneEntry (error)) {
-	    sLog.error ("API: the lane could not show its next entry after the release: ", error);
-	}
-    }
-}
-
-void WallpaperApplication::bindLane (
-    Api::Lane& lane, const std::string& slug, bool enabled, std::chrono::steady_clock::time_point now
-) {
-    Api::bindLane (lane, slug, this->playlist (slug), enabled, now);
-}
-
-int WallpaperApplication::localMinute () {
-    const std::time_t seconds = std::time (nullptr);
-    std::tm local {};
-    localtime_r (&seconds, &local);
-    return local.tm_hour * 60 + local.tm_min;
-}
-
-void WallpaperApplication::tickSchedule () {
-    if (Api::scheduleTick (this->m_schedule, this->lane ().playlistSlug, localMinute ())) {
-	sLog.out (
-	    "API: schedule boundary at minute ", this->m_schedule.lastMinute,
-	    this->m_schedule.pending.empty ()
-		? std::string (", nothing to switch")
-		: ", switching to " + this->m_schedule.pending + " when the countdown expires"
-	);
-	this->persistRuntimeState ();
-    }
-
-    // a static playlist has no countdown to wait for: the switch lands at the boundary
-    if (this->m_bootGuard.scheduleMayApply (
-	    this->m_releaseReason == ReleaseReason::Live, this->m_schedule, this->m_scheduleMissing,
-	    this->playlistOf (this->lane ())
-	)) {
-	std::string error;
-	this->applyPendingSchedule (error);
-    }
-}
-
-WallpaperEngine::Api::PendingSwitch WallpaperApplication::applyPendingSchedule (std::string& error) {
-    const auto slug = this->m_schedule.pending;
-
-    if (!slug.empty () && this->m_playlists.find (slug) == this->m_playlists.end ()) {
-	if (this->m_scheduleMissing != slug) {
-	    this->m_scheduleMissing = slug;
-	    sLog.error ("API: schedule names playlist ", slug, " which the engine was never sent; staying put");
-	}
-
-	return Api::PendingSwitch::Nothing;
-    }
-
-    const auto landed = Api::landPending (
-	this->lane (), this->m_playlists, this->m_schedule, [this, &error] () { return this->showLaneEntry (error); },
-	std::chrono::steady_clock::now ()
-    );
-
-    if (landed == Api::PendingSwitch::Nothing) {
-	return landed;
-    }
-
-    this->m_scheduleMissing.clear ();
-
-    if (landed == Api::PendingSwitch::Shown) {
-	sLog.out ("API: schedule switched the lane to ", slug);
-    } else {
-	sLog.error ("API: schedule switch to ", slug, " bound but could not show: ", error);
-    }
-
-    this->persistRuntimeState ();
-    return landed;
-}
-
-bool WallpaperApplication::showLaneEntry (std::string& error) {
-    return Api::showNow (
-	this->lane (), this->playlistOf (this->lane ()),
-	[this, &error] (const Api::Entry& entry) {
-	    const auto path = resolveLibraryBackground (entry.id);
-
-	    if (!path.has_value () || !this->preflightWallpaper (path->string ())) {
-		error = "first entry no longer resolves: " + entry.id;
-		return false;
-	    }
-
-	    if (!this->makeAnyViewportCurrent ()) {
-		error = "no active viewport to switch on";
-		return false;
-	    }
-
-	    return this->applyShowCore (*path, entry.args, true, error);
-	},
-	[this, &error] () { return this->apiRotationAdvance (error); },
-	[] () { return std::chrono::steady_clock::now (); }
-    );
-}
-
-void WallpaperApplication::apiScheduleSet (int client, int64_t requestId, const nlohmann::json& args) {
-    Api::Schedule incoming;
-    incoming.enabled = args["enabled"].get<bool> ();
-
-    for (const auto& entry : args["entries"]) {
-	const auto slug = entry["playlist"].get<std::string> ();
-
-	if (this->m_playlists.find (slug) == this->m_playlists.end ()) {
-	    this->m_commandServer->respond (
-		client,
-		Api::CommandDispatcher::failure (requestId, "unknown playlist '" + slug + "': send playlist-set first")
-	    );
-	    return;
-	}
-
-	const auto at = entry["at"].get<std::string> ();
-	incoming.entries.push_back (
-	    { .minute = std::stoi (at.substr (0, 2)) * 60 + std::stoi (at.substr (3, 2)), .slug = slug }
-	);
-    }
-
-    // a re-push of the same schedule keeps the hold and the pending switch; a changed
-    // one starts clean, and the clock decides on the next tick
-    if (Api::sameSchedule (incoming, this->m_schedule)) {
-	incoming.held = this->m_schedule.held;
-	incoming.pending = this->m_schedule.pending;
-	incoming.lastMinute = this->m_schedule.lastMinute;
-    }
-
-    this->m_schedule = incoming;
-    Api::scheduleTick (this->m_schedule, this->lane ().playlistSlug, localMinute ());
-    sLog.out (
-	"API: schedule ", incoming.enabled ? "enabled" : "disabled", " with ", incoming.entries.size (), " entries",
-	this->m_schedule.pending.empty () ? std::string ()
-					  : ", switching to " + this->m_schedule.pending + " when the countdown expires"
-    );
-
-    this->m_commandServer->respond (
-	client,
-	Api::CommandDispatcher::done (
-	    requestId,
-	    { { "enabled", this->m_schedule.enabled },
-	      { "active", Api::scheduleSlugAt (this->m_schedule, localMinute ()) },
-	      { "pending", this->m_schedule.pending } }
-	)
-    );
-}
-
-WallpaperEngine::Render::WallpaperState::Fit WallpaperApplication::effectiveFit () const {
-    return this->effectiveFit (this->lane ());
-}
-
-WallpaperEngine::Render::WallpaperState::Fit WallpaperApplication::effectiveFit (const Api::Lane& lane) const {
-    const auto& shown = lane.look.fit;
-    const auto& laneFit = lane.fit;
-
-    return WallpaperEngine::Render::WallpaperState::composeFit (
-	{ .zoom = shown.zoom, .panX = shown.panX, .panY = shown.panY },
-	{ .zoom = laneFit.zoom, .panX = laneFit.panX, .panY = laneFit.panY }
-    );
 }
 
 void WallpaperApplication::applyFitWindow () {
@@ -2909,7 +2088,9 @@ void WallpaperApplication::applyFitWindow () {
 	return;
     }
 
-    const auto fit = this->effectiveFit ();
+    const WallpaperEngine::Render::WallpaperState::Fit fit { .zoom = this->m_fit.zoom,
+							     .panX = this->m_fit.panX,
+							     .panY = this->m_fit.panY };
 
     // mirror and span groups share one wallpaper; setting it per screen is idempotent
     for (const auto& wallpaper : this->m_renderContext->getWallpapers () | std::views::values) {
@@ -2918,139 +2099,37 @@ void WallpaperApplication::applyFitWindow () {
 }
 
 void WallpaperApplication::apiSetFit (int client, int64_t requestId, const nlohmann::json& args) {
-    const auto laneId = args.value ("lane", "all");
-    const auto laneIt = this->m_lanes.find (laneId);
-
-    if (laneIt == this->m_lanes.end ()) {
-	this->m_commandServer->respond (
-	    client, Api::CommandDispatcher::failure (requestId, "unknown lane '" + laneId + "'")
-	);
-	return;
-    }
-
-    // the wallpaper layer is the show's own window: it is written to the look and into the
-    // current show record, so prev and a restart carry it like a fit arg would
-    const bool wallpaperLayer = args.value ("layer", "lane") == std::string ("wallpaper");
-    auto& lane = laneIt->second;
-
-    // a wallpaper-layer push names its wallpaper: a swap between the panel's poll and its
-    // push must not land the window on the next scene
-    if (wallpaperLayer && args.contains ("id")) {
+    // a push that names its wallpaper must not land the window on a scene swapped in since
+    if (args.contains ("id")) {
 	const auto id = args["id"].get<std::string> ();
 
-	if (id != lane.current.id && id != lane.current.uiId) {
+	if (id != this->m_current.id && id != this->m_current.uiId) {
 	    this->m_commandServer->respond (
 		client, Api::CommandDispatcher::failure (requestId, "wallpaper '" + id + "' is not on screen")
 	    );
 	    return;
 	}
     }
-    auto& fit = wallpaperLayer ? lane.look.fit : lane.fit;
+
+    // written into the current show record too, so a restart carries it like a fit arg would
+    auto& fit = this->m_fit;
     fit.zoom = std::clamp (args.value ("zoom", fit.zoom), 1.0f, 2.0f);
     fit.panX = std::clamp (args.value ("pan_x", fit.panX), -1.0f, 1.0f);
     fit.panY = std::clamp (args.value ("pan_y", fit.panY), -1.0f, 1.0f);
 
-    if (wallpaperLayer && !lane.current.id.empty ()) {
-	lane.current.args["fit"] = { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } };
+    if (!this->m_current.id.empty ()) {
+	this->m_current.args["fit"] = { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } };
     }
 
     this->applyFitWindow ();
-    const auto effective = this->effectiveFit ();
-    sLog.out (
-	"API: lane ", laneId, wallpaperLayer ? " wallpaper" : " lane", " fit zoom ", fit.zoom, " pan ", fit.panX, ",",
-	fit.panY
-    );
+    sLog.out ("API: fit zoom ", fit.zoom, " pan ", fit.panX, ",", fit.panY);
 
     this->m_commandServer->respond (
 	client,
 	Api::CommandDispatcher::done (
-	    requestId,
-	    { { "lane", laneId },
-	      { "layer", wallpaperLayer ? "wallpaper" : "lane" },
-	      { "fit", { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } } },
-	      { "fit_effective",
-		{ { "zoom", effective.zoom }, { "pan_x", effective.panX }, { "pan_y", effective.panY } } } }
+	    requestId, { { "fit", { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } } } }
 	)
     );
-}
-
-WallpaperEngine::Api::Lane& WallpaperApplication::lane () { return this->m_lanes["all"]; }
-
-const WallpaperEngine::Api::Lane& WallpaperApplication::lane () const { return this->m_lanes.at ("all"); }
-
-WallpaperEngine::Api::Playlist& WallpaperApplication::playlist (const std::string& slug) {
-    const auto [it, inserted] = this->m_playlists.try_emplace (slug);
-
-    if (inserted) {
-	it->second.slug = slug;
-    }
-
-    return it->second;
-}
-
-WallpaperEngine::Api::Playlist& WallpaperApplication::playlistOf (const Api::Lane& lane) {
-    return this->playlist (lane.playlistSlug);
-}
-
-const WallpaperEngine::Api::Playlist& WallpaperApplication::playlistOf (const Api::Lane& lane) const {
-    static const Api::Playlist empty;
-    const auto it = this->m_playlists.find (lane.playlistSlug);
-    return it == this->m_playlists.end () ? empty : it->second;
-}
-
-void WallpaperApplication::captureLook (Api::Lane& lane, const nlohmann::json& args) const {
-    auto& look = lane.look;
-    look.properties = nlohmann::json::object ();
-
-    for (const auto& [key, value] : this->m_context.settings.general.properties) {
-	look.properties[key] = value;
-    }
-
-    look.cc = { this->m_colorCorrection.x, this->m_colorCorrection.y, this->m_colorCorrection.z,
-		this->m_colorCorrection.w };
-    look.timescale = this->m_timescale;
-    look.skipObjects.clear ();
-    look.skipEffects.clear ();
-
-    if (args.contains ("skip_objects") && args["skip_objects"].is_array ()) {
-	for (const auto& entry : args["skip_objects"]) {
-	    if (entry.is_number_integer ()) {
-		look.skipObjects.push_back (entry.get<int> ());
-	    }
-	}
-    }
-
-    if (args.contains ("skip_effects") && args["skip_effects"].is_array ()) {
-	for (const auto& entry : args["skip_effects"]) {
-	    if (entry.is_number_integer ()) {
-		look.skipEffects.push_back (entry.get<int> ());
-	    }
-	}
-    }
-
-    look.volume = this->m_context.settings.audio.volume;
-    look.audioProcessing = this->m_context.settings.audio.audioprocessing;
-    look.mouse = this->m_context.settings.mouse.enabled;
-    look.automute = this->m_context.settings.audio.automute;
-    look.scaling = args.value ("scaling", "");
-    look.clamp = args.value ("clamp", "");
-    look.ssfactor = this->m_context.settings.render.quality.ssfactor;
-    look.clampComposites = this->m_context.settings.render.quality.clampComposites;
-    look.texcomp = this->m_context.settings.render.quality.texcomp;
-    look.texdetail = this->m_context.settings.render.quality.texdetail;
-}
-
-nlohmann::json WallpaperApplication::laneCanvas () const {
-    int width = 0, height = 0;
-
-    if (this->m_videoDriver) {
-	for (const auto& [name, viewport] : this->m_videoDriver->getOutput ().getViewports ()) {
-	    width = std::max (width, viewport->viewport.z);
-	    height = std::max (height, viewport->viewport.w);
-	}
-    }
-
-    return { { "w", width }, { "h", height } };
 }
 
 void WallpaperApplication::screenRemoved (const std::string& name) {
@@ -3136,44 +2215,7 @@ void WallpaperApplication::persistRuntimeState () const {
 
     nlohmann::json state = nlohmann::json::object ();
     state["version"] = RUNTIME_STATE_VERSION;
-    const auto& lane = this->lane ();
-    const auto& playlist = this->playlistOf (lane);
-    state["current"] = { { "id", lane.current.id }, { "ui_id", lane.current.uiId }, { "args", lane.current.args } };
-    nlohmann::json entries = nlohmann::json::array ();
-    for (const auto& entry : playlist.entries) {
-	entries.push_back (entry.args);
-    }
-    state["rotation"]
-	= { { "entries", entries },
-	    { "interval_s", playlist.intervalSeconds },
-	    { "order", playlist.order },
-	    { "avoid_repeat", playlist.avoidRepeat },
-	    { "enabled", lane.enabled },
-	    { "label", playlist.label },
-	    { "frozen_remaining_s", lane.frozenRemainingMs < 0 ? int64_t (-1) : lane.frozenRemainingMs / 1000 } };
-    const auto now = std::chrono::steady_clock::now ();
-    nlohmann::json lanes = nlohmann::json::array ();
-    for (const auto& [key, item] : this->m_lanes) {
-	auto entry = Api::toJson (item);
-	entry["remaining_s"] = Api::nextInSeconds (item, this->playlistOf (item), now);
-	entry["remaining_ms"] = Api::nextInMs (item, this->playlistOf (item), now);
-	lanes.push_back (entry);
-    }
-    state["saved_at"]
-	= std::chrono::duration_cast<std::chrono::seconds> (std::chrono::system_clock::now ().time_since_epoch ())
-	      .count ();
-    nlohmann::json playlists = nlohmann::json::array ();
-    for (const auto& [key, item] : this->m_playlists) {
-	playlists.push_back (Api::toJson (item));
-    }
-    nlohmann::json groups = nlohmann::json::array ();
-    for (const auto& [key, item] : this->m_groups) {
-	groups.push_back (Api::toJson (item));
-    }
-    state["lanes"] = lanes;
-    state["playlists"] = playlists;
-    state["groups"] = groups;
-    state["schedule"] = Api::toJson (this->m_schedule);
+    state["current"] = Api::toJson (this->m_current);
     state["paused"] = this->m_manualPauseRequested.load ();
     state["fps"] = this->m_context.settings.render.maximumFPS;
     state["volume"] = this->m_context.settings.audio.volume;
@@ -3355,90 +2397,24 @@ void WallpaperApplication::restoreRuntimeState () {
 	    this->m_appCondition.behavior = cond.value ("behavior", "off");
 	}
 
-	if (stateVersion == 1) {
-	    Api::Lane legacyLane;
-	    Api::Playlist legacyPlaylist;
-	    Api::fromLegacyState (state, legacyLane, legacyPlaylist);
-	    legacyPlaylist.slug = "default";
-	    auto& lane = this->lane ();
-	    lane.playlistSlug = "default";
-	    Api::applySet (
-		lane, this->playlist ("default"), legacyPlaylist, legacyLane.enabled, std::chrono::steady_clock::now ()
-	    );
-	    if (legacyLane.frozenRemainingMs >= 0 && !lane.enabled) {
-		lane.frozenRemainingMs = legacyLane.frozenRemainingMs;
-	    }
-	    lane.current = legacyLane.current;
-	    Api::seatOnCurrent (lane, this->playlistOf (lane));
-	} else {
-	    if (state.contains ("playlists") && state["playlists"].is_array ()) {
-		for (const auto& item : state["playlists"]) {
-		    const auto playlist = Api::playlistFromJson (item);
-		    this->m_playlists[playlist.slug] = playlist;
-		}
-	    }
-	    if (state.contains ("groups") && state["groups"].is_array ()) {
-		for (const auto& item : state["groups"]) {
-		    const auto group = Api::groupFromJson (item);
-		    this->m_groups[group.key] = group;
-		}
-	    }
-	    if (state.contains ("lanes") && state["lanes"].is_array ()) {
-		const auto nowWall = std::chrono::duration_cast<std::chrono::seconds> (
-					 std::chrono::system_clock::now ().time_since_epoch ()
-		)
-					 .count ();
-		const auto savedAt = state.contains ("saved_at") && state["saved_at"].is_number ()
-		    ? state["saved_at"].get<int64_t> ()
-		    : nowWall;
-		const int downtime = static_cast<int> (std::max<int64_t> (0, nowWall - savedAt));
+	// version 1 and 2 files both carry the show on screen at the top; the rotation,
+	// lanes, playlists, groups and schedule older engines wrote beside it are ignored
+	const auto current = Api::showRecordFromJson (state.value ("current", nlohmann::json::object ()));
 
-		for (const auto& item : state["lanes"]) {
-		    auto lane = Api::laneFromJson (item);
-
-		    if (lane.id != "all") {
-			continue;
-		    }
-
-		    const auto bound = this->m_playlists.find (lane.playlistSlug);
-		    lane.enabled = lane.enabled && bound != this->m_playlists.end () && !bound->second.entries.empty ();
-		    Api::resumeCountdown (
-			lane, this->playlistOf (lane),
-			item.contains ("remaining_ms") && item["remaining_ms"].is_number_integer ()
-			    ? item["remaining_ms"].get<int64_t> ()
-			    : (item.value ("remaining_s", -1) < 0 ? int64_t (-1)
-								  : int64_t (item.value ("remaining_s", -1)) * 1000),
-			int64_t (downtime) * 1000, std::chrono::steady_clock::now ()
-		    );
-		    this->m_lanes[lane.id] = lane;
-		}
-
-		if (state.contains ("schedule")) {
-		    this->m_schedule = Api::scheduleFromJson (state["schedule"]);
-		    Api::scheduleResume (this->m_schedule, downtime / 60);
-		}
-	    }
-	}
-	const std::string showId = this->lane ().current.id;
-	const nlohmann::json showArgs = this->lane ().current.args;
-
-	if (!showId.empty ()) {
-	    // same recipe as the prev verb: resolve, preflight, current viewport, core
-	    const auto path = resolveLibraryBackground (showId);
+	if (!current.id.empty ()) {
+	    // same recipe as the show verb: resolve, preflight, current viewport, core
+	    const auto path = resolveLibraryBackground (current.id);
 	    std::string error;
 
 	    if (!path.has_value () || !this->preflightWallpaper (path->string ())) {
-		sLog.error ("state restore: persisted background no longer resolves: ", showId);
+		sLog.error ("state restore: persisted background no longer resolves: ", current.id);
 	    } else if (!this->makeAnyViewportCurrent ()) {
 		sLog.error ("state restore: no active viewport to restore onto");
-	    } else if (!this->applyShowCore (*path, showArgs, false, error)) {
+	    } else if (!this->applyShowCore (*path, current.args, error)) {
 		sLog.error ("state restore: show failed: ", error);
 	    } else {
-		// the replay is not a new play: the countdown was seated by resumeCountdown
-		sLog.out (
-		    "state restore: showing ", showId, " (rotation ", this->lane ().enabled ? "enabled" : "disabled",
-		    ", ", this->playlistOf (this->lane ()).entries.size (), " entries)"
-		);
+		this->m_current = current;
+		sLog.out ("state restore: showing ", current.id);
 	    }
 	}
 
@@ -3446,9 +2422,6 @@ void WallpaperApplication::restoreRuntimeState () {
     } catch (const std::exception& e) {
 	sLog.error ("state restore failed: ", e.what ());
     }
-
-    // outside the try: a lane layer that loaded before a later failure still reaches the screen
-    this->applyFitWindow ();
 }
 
 void WallpaperApplication::markBootSurvived (bool cleanStop) {
@@ -3472,67 +2445,6 @@ void WallpaperApplication::markBootSurvived (bool cleanStop) {
 	history.back ()["survived"] = true;
 	atomicWriteJson (historyPath, history);
     }
-}
-
-bool WallpaperApplication::releaseHold (const std::string& cmd, const nlohmann::json& args, const bool ok) {
-    const auto now = std::chrono::steady_clock::now ();
-
-    if (!this->m_bootGuard.release (
-	    cmd, args, ok, this->lane (), this->playlistOf (this->lane ()), this->m_schedule, now
-	)) {
-	return false;
-    }
-
-    for (auto& [_, playlist] : this->m_activePlaylists) {
-	const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-    }
-
-    return true;
-}
-
-size_t WallpaperApplication::apiRotationPick () {
-    return Api::pickNext (this->lane (), this->playlistOf (this->lane ()), this->m_playlistRng);
-}
-
-bool WallpaperApplication::apiRotationAdvance (std::string& error) {
-    auto& rot = this->lane ();
-    const auto& entries = this->playlistOf (rot).entries;
-
-    if (entries.empty ()) {
-	error = "rotation set is empty";
-	return false;
-    }
-
-    if (!this->makeAnyViewportCurrent ()) {
-	error = "no active viewport to switch on";
-	return false;
-    }
-
-    size_t pick = this->apiRotationPick ();
-
-    for (size_t attempts = 0; attempts < entries.size () && pick < entries.size (); attempts++) {
-	const auto& entry = entries[pick];
-	const auto path = resolveLibraryBackground (entry.id);
-
-	if (path.has_value () && this->preflightWallpaper (path->string ())) {
-	    std::string applyError;
-
-	    if (this->applyShowCore (*path, entry.args, true, applyError)) {
-		Api::restartCountdown (rot, this->playlistOf (rot), std::chrono::steady_clock::now ());
-		return true;
-	    }
-
-	    sLog.error ("API: rotation entry ", entry.id, " failed to apply: ", applyError, "; skipping");
-	} else {
-	    sLog.error ("API: rotation entry ", entry.id, " failed to resolve/preflight; skipping");
-	}
-
-	pick = this->apiRotationPick ();
-    }
-
-    error = "all rotation entries failed; keeping current wallpaper";
-    return false;
 }
 
 bool WallpaperApplication::apiReleaseOutputs (const ReleaseReason reason, std::string& error) {
@@ -3860,41 +2772,6 @@ void WallpaperApplication::tickFullscreenGate () {
     }
 }
 
-void WallpaperApplication::tickApiRotation () {
-    auto& lane = this->lane ();
-    const auto& playlist = this->playlistOf (lane);
-
-    // released outputs = nothing to paint on; advancing would rebuild scenes (VRAM
-    // resident again) into surfaces that do not exist. The clock keeps counting - an
-    // overdue advance fires on the first tick after acquire.
-    if (!this->m_bootGuard.rotationMayAdvance (
-	    this->m_releaseReason == ReleaseReason::Live, lane, playlist, std::chrono::steady_clock::now ()
-	)) {
-	return;
-    }
-
-    std::string error;
-
-    if (this->applyPendingSchedule (error) != Api::PendingSwitch::Nothing) {
-	return;
-    }
-
-    // the timer always advances the walk; a backed-up lane first moves to its newest item,
-    // and keeps its books when the advance fails so status never runs ahead of the screen
-    const Api::Lane saved = lane;
-    Api::jumpToEnd (lane);
-
-    if (!this->apiRotationAdvance (error)) {
-	lane = saved;
-	sLog.error ("API: scheduled rotation advance failed: ", error);
-	// re-arm for the next full interval instead of retrying every loop pass
-	lane.lastShow = std::chrono::steady_clock::now ();
-	return;
-    }
-
-    this->persistRuntimeState ();
-}
-
 void WallpaperApplication::show () {
     // seed the runtime instrument registry from the environment BEFORE any gate is read, so
     // an LWE_X=1 launch behaves exactly as it did when every gate called getenv directly
@@ -3908,8 +2785,6 @@ void WallpaperApplication::show () {
 	this->markBootSurvived ();
 	this->tickFullscreenGate ();
 	this->tickAppCondition ();
-	this->tickSchedule ();
-	this->tickApiRotation ();
 	this->tickDeadman ();
 
 	if (this->m_webHelper) {

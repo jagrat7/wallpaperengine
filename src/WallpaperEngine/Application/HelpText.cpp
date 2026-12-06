@@ -8,9 +8,9 @@ const char* engineHelpText () {
   --version                             Prints the engine's version and exits.
   -w, --window <XxYxWxH>                Runs the wallpaper in a window at this position and size
                                         instead of on the desktop.
-  --screen, -r, --screen-root <screen>  Puts a wallpaper on this screen; the --wallpaper,
-                                        --steamplaylist, --scaling and --edge that follow apply to
-                                        it, and each screen can be named only once.
+  --screen, -r, --screen-root <screen>  Puts a wallpaper on this screen; the --wallpaper, --scaling
+                                        and --edge that follow apply to it, and each screen can be
+                                        named only once.
   --span, --screen-span <screen,screen,...>
                                         Stretches one wallpaper across these screens as a single
                                         picture; the --wallpaper, --scaling and --edge that follow
@@ -19,11 +19,6 @@ const char* engineHelpText () {
   --wallpaper, -b, --bg <id or folder>  The wallpaper for the screen or span group named just before
                                         it; every --wallpaper also becomes the default wallpaper for
                                         screens and windows that have none.
-  --steamplaylist, --playlist <name>    Plays a playlist saved in Wallpaper Engine's own
-                                        config.json: after --screen it rotates on that screen, and
-                                        with no screen before it, it rotates only in window mode (on
-                                        the desktop its first item just becomes the default
-                                        wallpaper).
   --scaling <stretch|fit|fill|default>  How the wallpaper is fitted to its screen or window; given
                                         before any screen, it becomes the starting value for every
                                         screen named after it. Default default.
@@ -57,9 +52,9 @@ const char* engineHelpText () {
   --no-audioreactive, --no-audio-processing
                                         Turns off audio processing (the sound levels wallpapers
                                         react to); set-audio changes it while running.
-  --listen, --api-socket                Opens the command socket so other programs, such as the lwe
-                                        panel, can control the engine; the engine will not start if
-                                        another engine already holds the socket.
+  --listen, --api-socket                Opens the command socket so other programs can control the
+                                        engine; the engine will not start if another engine already
+                                        holds the socket.
   --daemon                              Starts with no wallpaper and waits for a show command on the
                                         socket (name each screen with --screen, no --wallpaper); it
                                         also turns on --listen, releases the screens while an app is
@@ -119,20 +114,19 @@ const char* engineHelpText () {
   --videodecode <software|auto>         How video wallpapers are decoded; auto uses the graphics
                                         card when it can. Same as the videodecode setting; its
                                         engine variable still works. Default software.
-  --color <"b c s h">                   The color correction every wallpaper starts with when the
-                                        engine runs without the panel. The hue is in degrees. Same
-                                        as the color setting; its engine variable still works, with
-                                        the hue in radians. Default "1 1 1 0".
+  --color <"b c s h">                   The color correction every wallpaper starts with unless a
+                                        show sets its own. The hue is in degrees. Same as the color
+                                        setting; its engine variable still works, with the hue in
+                                        radians. Default "1 1 1 0".
   --speed <0-10>                        How fast scene animation runs, from 0 to 10; 1 is normal and
                                         0 freezes it. Same as the speed setting; its engine variable
                                         still works. Default 1.
-  --watchdog <seconds>                  Once the panel or another client has pinged the engine, if
-                                        the engine then draws nothing and hears nothing for this
-                                        long, it frees your screens (on the Wayland desktop;
-                                        elsewhere it only logs). It does not restart anything. Takes
-                                        seconds, or a whole number with s, m or h. Same as the
-                                        watchdog setting; its engine variable still works. Default
-                                        300.
+  --watchdog <seconds>                  Once a client has pinged the engine, if the engine then
+                                        draws nothing and hears nothing for this long, it frees your
+                                        screens (on the Wayland desktop; elsewhere it only logs). It
+                                        does not restart anything. Takes seconds, or a whole number
+                                        with s, m or h. Same as the watchdog setting; its engine
+                                        variable still works. Default 300.
   --lightdimming <number>               Overall brightness of the lights inside scenes. Same as the
                                         lightdimming setting; its engine variable still works.
                                         Default 16.
@@ -159,8 +153,8 @@ const char* engineHelpText () {
                                         more.
   --help-debug                          Prints the unsupported debugging switches and exits.
 
-The screen options (--wallpaper, --scaling, --edge, --steamplaylist) apply to the screen
-or window named just before them. --help-debug lists the unsupported debugging switches.
+The screen options (--wallpaper, --scaling, --edge) apply to the screen or window named
+just before them. --help-debug lists the unsupported debugging switches.
 )";
 }
 } // namespace WallpaperEngine::Application

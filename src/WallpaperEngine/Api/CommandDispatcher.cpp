@@ -13,11 +13,6 @@ const std::set<std::string> KNOWN_VERBS = { "status",
 					    "quit",
 					    "set-skip",
 					    "list-objects",
-					    "rotate-set",
-					    "playlist-set",
-					    "lanes-set",
-					    "next",
-					    "prev",
 					    "ping",
 					    "pause",
 					    "resume",
@@ -36,8 +31,7 @@ const std::set<std::string> KNOWN_VERBS = { "status",
 					    "set-tuning",
 					    "set-app-conditions",
 					    "set-overlay",
-					    "set-fit",
-					    "schedule-set" };
+					    "set-fit" };
 
 // the fit vocabulary shared by the show arg and set-fit: zoom 1..2, pans -1..1, all finite
 std::string validateFit (const json& fit, const std::string& prefix) {
@@ -185,7 +179,7 @@ std::string validateShowArgs (const json& args) {
     }
 
     // three-state fullscreen policy; fullscreen_pause above stays valid as the
-    // boolean alias (true => pause) so stored rotation entries keep working
+    // boolean alias (true => pause)
     if (args.contains ("fullscreen_behavior")) {
 	static const std::set<std::string> BEHAVIORS = { "off", "pause", "stop" };
 
@@ -308,11 +302,6 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
 	args = request["args"];
     }
 
-    if ((cmd == "show" || cmd == "next" || cmd == "prev") && args.contains ("lane")
-	&& (!args["lane"].is_string () || !validBackgroundId (args["lane"].get<std::string> ()))) {
-	return { .command = std::nullopt, .errorResponse = failure (id, "args.lane must match [A-Za-z0-9_-]{1,64}") };
-    }
-
     if (cmd == "show") {
 	if (!args.contains ("id") || !args["id"].is_string ()) {
 	    return { .command = std::nullopt, .errorResponse = failure (id, "show requires a string args.id") };
@@ -330,202 +319,8 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
 	}
     }
 
-    if ((cmd == "show" || cmd == "next" || cmd == "prev") && args.contains ("automatic")
-	&& !args["automatic"].is_boolean ()) {
+    if (cmd == "show" && args.contains ("automatic") && !args["automatic"].is_boolean ()) {
 	return { .command = std::nullopt, .errorResponse = failure (id, "args.automatic must be a boolean") };
-    }
-
-    if (cmd == "rotate-set") {
-	if (!args.contains ("entries") || !args["entries"].is_array () || args["entries"].size () > 512) {
-	    return { .command = std::nullopt,
-		     .errorResponse
-		     = failure (id, "rotate-set requires args.entries, an array of at most 512 entries") };
-	}
-
-	for (const auto& entry : args["entries"]) {
-	    if (!entry.is_object () || !entry.contains ("id") || !entry["id"].is_string ()
-		|| !validBackgroundId (entry["id"].get<std::string> ())) {
-		return { .command = std::nullopt,
-			 .errorResponse
-			 = failure (id, "every rotation entry needs an id matching [A-Za-z0-9_-]{1,64}") };
-	    }
-
-	    const auto error = validateShowArgs (entry);
-
-	    if (!error.empty ()) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "entry " + entry["id"].get<std::string> () + ": " + error) };
-	    }
-	}
-
-	if (args.contains ("interval_s")) {
-	    const auto& interval = args["interval_s"];
-
-	    if (!interval.is_number_integer () || interval.get<int64_t> () < 15 || interval.get<int64_t> () > 604800) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "args.interval_s must be an integer in 15..604800") };
-	    }
-	}
-
-	if (args.contains ("order")) {
-	    static const std::set<std::string> ORDERS = { "sequential", "shuffle", "random", "static" };
-
-	    if (!args["order"].is_string () || ORDERS.find (args["order"].get<std::string> ()) == ORDERS.end ()) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "args.order must be one of sequential/shuffle/random/static") };
-	    }
-	}
-
-	for (const auto* flag : { "avoid_repeat", "enabled" }) {
-	    if (args.contains (flag) && !args[flag].is_boolean ()) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, std::string ("args.") + flag + " must be a boolean") };
-	    }
-	}
-
-	if (args.contains ("label")
-	    && (!args["label"].is_string () || args["label"].get<std::string> ().size () > 128)) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "args.label must be a string of at most 128 chars") };
-	}
-    }
-
-    if (cmd == "playlist-set") {
-	if (!args.contains ("slug") || !args["slug"].is_string ()
-	    || !validBackgroundId (args["slug"].get<std::string> ())) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "playlist-set requires args.slug matching [A-Za-z0-9_-]{1,64}") };
-	}
-
-	if (!args.contains ("entries") || !args["entries"].is_array () || args["entries"].size () > 512) {
-	    return { .command = std::nullopt,
-		     .errorResponse
-		     = failure (id, "playlist-set requires args.entries, an array of at most 512 entries") };
-	}
-
-	for (const auto& entry : args["entries"]) {
-	    if (!entry.is_object () || !entry.contains ("id") || !entry["id"].is_string ()
-		|| !validBackgroundId (entry["id"].get<std::string> ())) {
-		return { .command = std::nullopt,
-			 .errorResponse
-			 = failure (id, "every playlist entry needs an id matching [A-Za-z0-9_-]{1,64}") };
-	    }
-
-	    const auto error = validateShowArgs (entry);
-
-	    if (!error.empty ()) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "entry " + entry["id"].get<std::string> () + ": " + error) };
-	    }
-	}
-
-	for (const auto* field : { "part", "of" }) {
-	    if (args.contains (field)
-		&& (!args[field].is_number_integer () || args[field].get<int64_t> () < 1
-		    || args[field].get<int64_t> () > 64)) {
-		return { .command = std::nullopt,
-			 .errorResponse
-			 = failure (id, std::string ("args.") + field + " must be an integer in 1..64") };
-	    }
-	}
-
-	if (args.contains ("part") && !args.contains ("of")) {
-	    return { .command = std::nullopt, .errorResponse = failure (id, "args.part requires args.of") };
-	}
-
-	if (args.contains ("part") && args.contains ("of")
-	    && args["part"].get<int64_t> () > args["of"].get<int64_t> ()) {
-	    return { .command = std::nullopt, .errorResponse = failure (id, "args.part must not exceed args.of") };
-	}
-
-	if (args.contains ("interval_s")) {
-	    const auto& interval = args["interval_s"];
-
-	    if (!interval.is_number_integer () || interval.get<int64_t> () < 15 || interval.get<int64_t> () > 604800) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "args.interval_s must be an integer in 15..604800") };
-	    }
-	}
-
-	if (args.contains ("avoid_repeat") && !args["avoid_repeat"].is_boolean ()) {
-	    return { .command = std::nullopt, .errorResponse = failure (id, "args.avoid_repeat must be a boolean") };
-	}
-
-	if (args.contains ("order")) {
-	    static const std::set<std::string> PLAYLIST_ORDERS = { "sequential", "shuffle", "random", "static" };
-
-	    if (!args["order"].is_string ()
-		|| PLAYLIST_ORDERS.find (args["order"].get<std::string> ()) == PLAYLIST_ORDERS.end ()) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "args.order must be one of sequential/shuffle/random/static") };
-	    }
-	}
-
-	if (args.contains ("label")
-	    && (!args["label"].is_string () || args["label"].get<std::string> ().size () > 128)) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "args.label must be a string of at most 128 chars") };
-	}
-    }
-
-    if (cmd == "lanes-set") {
-	if (!args.contains ("lanes") || !args["lanes"].is_array () || args["lanes"].empty ()
-	    || args["lanes"].size () > 16) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "lanes-set requires args.lanes, an array of 1..16 lanes") };
-	}
-
-	for (const auto& lane : args["lanes"]) {
-	    if (!lane.is_object () || !lane.contains ("id") || !lane["id"].is_string ()
-		|| !validBackgroundId (lane["id"].get<std::string> ())) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "every lane needs an id matching [A-Za-z0-9_-]{1,64}") };
-	    }
-
-	    if (lane.contains ("playlist")
-		&& (!lane["playlist"].is_string () || !validBackgroundId (lane["playlist"].get<std::string> ()))) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "lane.playlist must match [A-Za-z0-9_-]{1,64}") };
-	    }
-
-	    if (lane.contains ("enabled") && !lane["enabled"].is_boolean ()) {
-		return { .command = std::nullopt, .errorResponse = failure (id, "lane.enabled must be a boolean") };
-	    }
-
-	    if (lane.contains ("manual") && !lane["manual"].is_boolean ()) {
-		return { .command = std::nullopt, .errorResponse = failure (id, "lane.manual must be a boolean") };
-	    }
-
-	    if (lane.contains ("group")) {
-		if (!lane["group"].is_array () || lane["group"].size () > 32) {
-		    return { .command = std::nullopt,
-			     .errorResponse = failure (id, "lane.group must be an array of at most 32 screens") };
-		}
-
-		for (const auto& screen : lane["group"]) {
-		    if (!screen.is_object ()) {
-			return { .command = std::nullopt,
-				 .errorResponse = failure (id, "every screen must be an object") };
-		    }
-
-		    for (const auto* field : { "make", "model", "serial", "name" }) {
-			if (screen.contains (field)
-			    && (!screen[field].is_string () || screen[field].get<std::string> ().size () > 128)) {
-			    return { .command = std::nullopt,
-				     .errorResponse = failure (
-					 id, std::string ("screen.") + field + " must be a string of at most 128 chars"
-				     ) };
-			}
-		    }
-		}
-	    }
-
-	    if (lane.contains ("fit")) {
-		if (const auto error = validateFit (lane["fit"], "lane.fit"); !error.empty ()) {
-		    return { .command = std::nullopt, .errorResponse = failure (id, error) };
-		}
-	    }
-	}
     }
 
     if (cmd == "set-app-conditions") {
@@ -571,65 +366,8 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
 	}
     }
 
-    if (cmd == "schedule-set") {
-	// the clock-driven playlist choice: enabled plus up to 8 boundaries, each a 24-hour time
-	// and a playlist the engine has been sent
-	if (!args.contains ("enabled") || !args["enabled"].is_boolean ()) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "schedule-set requires args.enabled, a boolean") };
-	}
-
-	if (!args.contains ("entries") || !args["entries"].is_array () || args["entries"].size () > 8) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "schedule-set requires args.entries, an array of at most 8") };
-	}
-
-	if (args["enabled"].get<bool> () && args["entries"].size () < 2) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "an enabled schedule needs at least two entries") };
-	}
-
-	for (const auto& entry : args["entries"]) {
-	    if (!entry.is_object () || !entry.contains ("at") || !entry["at"].is_string ()
-		|| !entry.contains ("playlist") || !entry["playlist"].is_string ()
-		|| !validBackgroundId (entry["playlist"].get<std::string> ())) {
-		return { .command = std::nullopt,
-			 .errorResponse
-			 = failure (id, "every entry needs at (HH:MM) and playlist [A-Za-z0-9_-]{1,64}") };
-	    }
-
-	    const auto at = entry["at"].get<std::string> ();
-
-	    if (at.size () != 5 || at[2] != ':' || !std::isdigit (at[0]) || !std::isdigit (at[1])
-		|| !std::isdigit (at[3]) || !std::isdigit (at[4]) || std::stoi (at.substr (0, 2)) > 23
-		|| std::stoi (at.substr (3, 2)) > 59) {
-		return { .command = std::nullopt, .errorResponse = failure (id, "entry.at must be a 24-hour HH:MM") };
-	    }
-	}
-
-	std::set<std::string> minutes;
-
-	for (const auto& entry : args["entries"]) {
-	    if (!minutes.insert (entry["at"].get<std::string> ()).second) {
-		return { .command = std::nullopt, .errorResponse = failure (id, "two entries share the same time") };
-	    }
-	}
-    }
-
     if (cmd == "set-fit") {
-	// the lane layer of the fit window; at least one field, lane optional
-	if (args.contains ("lane") && (!args["lane"].is_string () || args["lane"].get<std::string> ().size () > 64)) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "set-fit lane must be a string of at most 64 chars") };
-	}
-
-	if (args.contains ("layer")
-	    && (!args["layer"].is_string ()
-		|| (args["layer"].get<std::string> () != "lane" && args["layer"].get<std::string> () != "wallpaper"))) {
-	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "set-fit layer must be \"lane\" or \"wallpaper\"") };
-	}
-
+	// the fit window of the wallpaper on screen; at least one field
 	if (args.contains ("id") && (!args["id"].is_string () || !validBackgroundId (args["id"].get<std::string> ()))) {
 	    return { .command = std::nullopt,
 		     .errorResponse = failure (id, "set-fit id must match [A-Za-z0-9_-]{1,64}") };
