@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <vector>
@@ -163,15 +164,10 @@ bool CText::loadEmbeddedFont () {
     }
 
     try {
-	auto stream = getAssetLocator ().read (m_text.font);
-	stream->seekg (0, std::ios::end);
-	const auto size = stream->tellg ();
-	stream->seekg (0, std::ios::beg);
-	m_fontData.resize (static_cast<size_t> (size));
-	stream->read (reinterpret_cast<char*> (m_fontData.data ()), size);
+	m_fontData = readFont (getAssetLocator (), m_text.font);
 
 	if (FT_New_Memory_Face (
-		m_ftLibrary, m_fontData.data (), static_cast<FT_Long> (m_fontData.size ()), 0, &m_ftFace
+		m_ftLibrary, m_fontData->data (), static_cast<FT_Long> (m_fontData->size ()), 0, &m_ftFace
 	    )
 	    == 0) {
 	    return true;
@@ -182,8 +178,34 @@ bool CText::loadEmbeddedFont () {
 	sLog.error ("CText: cannot read font '", m_text.font, "': ", e.what (), ", falling back to system font");
     }
 
-    m_fontData.clear ();
+    m_fontData.reset ();
     return false;
+}
+
+std::shared_ptr<const std::vector<uint8_t>>
+CText::readFont (const Assets::AssetLocator& locator, const std::string& path) {
+    // a locator only lives as long as its wallpaper, and so do the fonts read through it; a later
+    // locator at the same address finds only expired entries and reads its own fonts again
+    static std::map<std::pair<const Assets::AssetLocator*, std::string>, std::weak_ptr<const std::vector<uint8_t>>>
+	shared;
+    const auto key = std::make_pair (&locator, path);
+
+    if (const auto found = shared.find (key); found != shared.end ()) {
+	if (auto font = found->second.lock ()) {
+	    return font;
+	}
+    }
+
+    const auto stream = locator.read (path);
+    stream->seekg (0, std::ios::end);
+    const auto size = stream->tellg ();
+    stream->seekg (0, std::ios::beg);
+    auto font = std::make_shared<std::vector<uint8_t>> (static_cast<size_t> (size));
+    stream->read (reinterpret_cast<char*> (font->data ()), size);
+
+    std::erase_if (shared, [] (const auto& entry) { return entry.second.expired (); });
+    shared[key] = font;
+    return font;
 }
 
 bool CText::loadSystemFont () {

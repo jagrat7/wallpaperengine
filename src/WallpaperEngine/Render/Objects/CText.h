@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -45,6 +47,13 @@ public:
     void setup () override;
     void render () override;
 
+    /**
+     * Reads a font the wallpaper ships. Text objects that name the same font share one copy of
+     * its bytes for as long as any of them holds it, instead of each reading the whole file
+     */
+    static std::shared_ptr<const std::vector<uint8_t>>
+    readFont (const Assets::AssetLocator& locator, const std::string& path);
+
 private:
     // Rebuilds the glyph texture (and matching quad VBO) from the given string.
     // Reuses existing GL handles if already allocated, so this is safe to call
@@ -67,7 +76,7 @@ private:
 
     FT_Library m_ftLibrary = nullptr;
     FT_Face m_ftFace = nullptr;
-    std::vector<uint8_t> m_fontData;
+    std::shared_ptr<const std::vector<uint8_t>> m_fontData;
 
     GLuint m_texture = 0;
     GLuint m_program = 0;
