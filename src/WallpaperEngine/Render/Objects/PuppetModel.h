@@ -13,16 +13,17 @@ namespace WallpaperEngine::Render::Objects {
 
 class PuppetModel {
 public:
+    struct Key {
+	glm::vec3 position { 0.0f };
+	glm::vec3 rotation { 0.0f };
+	glm::vec3 scale { 1.0f };
+    };
+
     struct Bone {
 	int parent { -1 };
 	glm::mat4 bindLocal { 1.0f };
 	glm::mat4 bindWorldInverse { 1.0f };
-    };
-
-    struct Key {
-	glm::vec3 position { 0.0f };
-	glm::vec3 rotation { 0.0f }; // euler radians
-	glm::vec3 scale { 1.0f };
+	Key bindTransform;
     };
 
     enum class PlaybackMode { Loop, Mirror, Single };
@@ -34,7 +35,7 @@ public:
 	PlaybackMode mode { PlaybackMode::Loop };
 	float fps { 30.0f };
 	uint32_t frameCount { 0 };
-	/** [bone][record]; record count = frameCount+1, record 0 = rest pose */
+	/** [bone][record]; record count = frameCount+1, record 0 = first authored sample */
 	std::vector<std::vector<Key>> channels;
 	std::vector<uint32_t> channelFlags;
     };
@@ -43,6 +44,7 @@ public:
 	const Clip* clip { nullptr };
 	float rate { 1.0f };
 	float blend { 1.0f };
+	bool additive { true };
     };
 
     // mesh (bind pose, image-local coordinates)

@@ -94,7 +94,7 @@ struct ImageAnimationLayer {
     UserSettingUniquePtr blend;
     /** Clip id inside the puppet .mdl (MDLA animation id) */
     UserSettingUniquePtr animation;
-    /** Layer composes additively over the rest pose (every authored layer sets true) */
+    /** Add frame-relative motion to the shared layer pose instead of overriding it */
     bool additive;
 };
 

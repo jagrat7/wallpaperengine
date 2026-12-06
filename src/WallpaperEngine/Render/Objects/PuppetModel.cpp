@@ -5,6 +5,10 @@
 #include <cstring>
 #include <unordered_set>
 #include <glm/gtc/matrix_transform.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/matrix_decompose.hpp>
+#include <glm/gtx/euler_angles.hpp>
+#undef GLM_ENABLE_EXPERIMENTAL
 
 using namespace WallpaperEngine::Render::Objects;
 
@@ -135,7 +139,17 @@ bool parseSkeleton (const std::vector<char>& data, const Section& section, Puppe
 	const auto inverse = glm::inverse (bindWorld[i]);
 	if (!finiteMatrix (bindWorld[i]) || !finiteMatrix (inverse))
 	    return false;
-	bones.push_back ({.parent = parent, .bindLocal = bindLocal, .bindWorldInverse = inverse});
+	PuppetModel::Key bindTransform;
+	glm::quat orientation;
+	glm::vec3 skew;
+	glm::vec4 perspective;
+	if (!glm::decompose (bindLocal, bindTransform.scale, orientation, bindTransform.position, skew, perspective)) return false;
+	glm::extractEulerAngleZYX (glm::mat4_cast (orientation), bindTransform.rotation.z, bindTransform.rotation.y, bindTransform.rotation.x);
+	for (unsigned component = 0; component < 3; ++component) {
+	    if (!std::isfinite (bindTransform.position[component]) || !std::isfinite (bindTransform.rotation[component])
+		|| !std::isfinite (bindTransform.scale[component])) return false;
+	}
+	bones.push_back ({.parent = parent, .bindLocal = bindLocal, .bindWorldInverse = inverse, .bindTransform = bindTransform});
     }
     if (section.version >= 2) {
 	counts.controllers = cur.read<uint16_t> ();
@@ -376,37 +390,63 @@ void PuppetModel::evaluateSkinning (
     const size_t boneCount = bones.size ();
     out.resize (boneCount);
 
-    std::vector<Key> accumulated (boneCount);
-    std::vector<bool> hasRest (boneCount, false);
-
+    std::vector<Key> reference (boneCount);
+    std::vector<float> referenceWeight (boneCount, 0.0f);
+    std::vector<bool> touched (boneCount, false);
+    const auto weightOf = [time] (const ActiveLayer& layer) {
+	if (!layer.clip || !std::isfinite (layer.blend) || !std::isfinite (layer.rate) || !std::isfinite (time)
+	    || !std::isfinite (time * layer.clip->fps * layer.rate)) return 0.0f;
+	return std::clamp (layer.blend, 0.0f, 1.0f);
+    };
+    const auto enabled = [] (const Clip& clip, size_t bone) {
+	return bone < clip.channels.size () && !clip.channels[bone].empty ()
+	    && (bone >= clip.channelFlags.size () || !(clip.channelFlags[bone] & 1));
+    };
+    const auto mixKey = [] (const Key& a, const Key& b, float weight) {
+	if (weight == 0) return a;
+	if (weight == 1) return b;
+	return Key { .position = glm::mix (a.position, b.position, weight),
+	    .rotation = glm::mix (a.rotation, b.rotation, weight), .scale = glm::mix (a.scale, b.scale, weight) };
+    };
     for (const auto& layer : layers) {
-	if (layer.clip == nullptr || layer.blend == 0.0f) {
-	    continue;
+	const float weight = weightOf (layer);
+	if (weight == 0) continue;
+	for (size_t b = 0; b < boneCount; ++b) {
+	    if (!enabled (*layer.clip, b)) continue;
+	    if (!touched[b]) {
+		reference[b] = layer.clip->channels[b].front ();
+		touched[b] = true;
+	    }
+	    if (layer.additive) referenceWeight[b] = std::max (referenceWeight[b], weight);
 	}
-	const double phase = time * static_cast<double> (layer.clip->fps) * static_cast<double> (layer.rate);
-	const float frame = clipFrame (*layer.clip, phase);
-
-	for (size_t b = 0; b < boneCount && b < layer.clip->channels.size (); b++) {
+    }
+    std::vector<Key> accumulated (boneCount);
+    for (size_t b = 0; b < boneCount; ++b) accumulated[b] = mixKey (bones[b].bindTransform, reference[b], referenceWeight[b]);
+    for (const auto& layer : layers) {
+	const float weight = weightOf (layer);
+	if (weight == 0) continue;
+	const float frame = clipFrame (*layer.clip, time * layer.clip->fps * layer.rate);
+	for (size_t b = 0; b < boneCount; ++b) {
+	    if (!enabled (*layer.clip, b)) continue;
 	    const auto& channel = layer.clip->channels[b];
-	    if (channel.empty () || (b < layer.clip->channelFlags.size () && (layer.clip->channelFlags[b] & 1))) {
-		continue;
-	    }
-	    const Key rest = channel.front ();
-	    if (!hasRest[b]) {
-		accumulated[b] = rest;
-		hasRest[b] = true;
-	    }
 	    const Key key = sampleChannel (channel, frame);
-	    accumulated[b].position += (key.position - rest.position) * layer.blend;
-	    accumulated[b].rotation += (key.rotation - rest.rotation) * layer.blend;
-	    accumulated[b].scale += (key.scale - rest.scale) * layer.blend;
+	    if (layer.additive) {
+		const auto& rest = channel.front ();
+		accumulated[b].position += (key.position - rest.position) * weight;
+		accumulated[b].rotation += (key.rotation - rest.rotation) * weight;
+		accumulated[b].scale += (key.scale - rest.scale) * weight;
+	    } else {
+		accumulated[b] = mixKey (accumulated[b], key, weight);
+	    }
 	}
     }
 
     std::vector<glm::mat4> world (boneCount);
     for (size_t b = 0; b < boneCount; b++) {
 	glm::mat4 local;
-	if (hasRest[b]) {
+	const auto& base = bones[b].bindTransform;
+	const auto& value = accumulated[b];
+	if (touched[b] && (value.position != base.position || value.rotation != base.rotation || value.scale != base.scale)) {
 	    const auto& key = accumulated[b];
 	    local = glm::translate (glm::mat4 (1.0f), key.position);
 	    local = glm::rotate (local, key.rotation.z, glm::vec3 (0, 0, 1));

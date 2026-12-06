@@ -571,6 +571,7 @@ void CImage::updatePuppetAnimation () {
 		.clip = binding.clip,
 		.rate = binding.layer->rate->value->getFloat (),
 		.blend = binding.layer->blend->value->getFloat (),
+		.additive = binding.layer->additive,
 	    }
 	);
     }
