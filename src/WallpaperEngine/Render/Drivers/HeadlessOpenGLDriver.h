@@ -6,6 +6,7 @@
 #include "WallpaperEngine/Render/Drivers/VideoDriver.h"
 
 #include <EGL/egl.h>
+#include <GL/glew.h>
 #include <chrono>
 #include <cstdint>
 #include <vector>
@@ -20,7 +21,11 @@ using namespace WallpaperEngine::Application;
  * With --frame-stream each rendered frame is also written to a file or pipe as a 16-byte header
  * (the ASCII magic "LWEF", then width, height and frame number as little-endian uint32) and the
  * RGBA pixels, top row first. A frame is only rendered once the previous one is fully written,
- * so a reader that stops reading pauses rendering; a reader that closes the pipe stops the engine
+ * so a reader that stops reading pauses rendering; a reader that closes the pipe stops the engine.
+ *
+ * Two environment variables help measure it: LWE_FIXEDSTEP=<seconds> makes the clock advance by
+ * exactly that much per frame, so two runs draw the same frames, and LWE_FRAMETIMING prints how
+ * long each frame spent waiting for the reader, drawing, on the GPU, reading back and writing
  */
 class HeadlessOpenGLDriver final : public VideoDriver {
 public:
@@ -50,6 +55,8 @@ private:
      * behind. @return If the whole frame has been written
      */
     bool flushFrame (int timeoutMs);
+    /** Prints one LWE-FRAMETIME line with the GPU time of the frame two frames back, if ready */
+    void logFrameTiming (double wait, double draw, double readback, double write);
 
     ApplicationContext& m_context;
     Input::Drivers::HeadlessMouseInput m_mouseInput;
@@ -59,6 +66,7 @@ private:
     EGLContext m_eglContext = EGL_NO_CONTEXT;
     EGLSurface m_surface = EGL_NO_SURFACE;
     std::chrono::steady_clock::time_point m_startTime;
+    std::chrono::steady_clock::time_point m_frameDone;
     uint32_t m_frameCounter = 0;
     uint32_t m_passCounter = 0;
     int m_streamFd = -1;
@@ -66,5 +74,8 @@ private:
     std::vector<uint8_t> m_frame;
     std::vector<uint8_t> m_row;
     size_t m_frameWritten = 0;
+    float m_fixedStep = 0.0f;
+    bool m_timing = false;
+    GLuint m_timerQueries[2] = { 0, 0 };
 };
 } // namespace WallpaperEngine::Render::Drivers

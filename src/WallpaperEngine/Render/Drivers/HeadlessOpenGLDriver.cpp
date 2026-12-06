@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
@@ -87,6 +88,10 @@ EGLDisplay openHeadlessDisplay () {
     return EGL_NO_DISPLAY;
 }
 
+double secondsSince (const std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double> (std::chrono::steady_clock::now () - start).count ();
+}
+
 void writeUint32 (uint8_t* destination, const uint32_t value) {
     destination[0] = value & 0xFF;
     destination[1] = (value >> 8) & 0xFF;
@@ -117,12 +122,26 @@ HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, Wallpap
 	reinterpret_cast<const char*> (glGetString (GL_RENDERER))
     );
 
+    if (const char* step = getenv ("LWE_FIXEDSTEP"); step != nullptr) {
+	this->m_fixedStep = std::max (0.0f, strtof (step, nullptr));
+	sLog.out ("Advancing the clock by ", this->m_fixedStep, "s per frame");
+    }
+
+    if (getenv ("LWE_FRAMETIMING") != nullptr) {
+	this->m_timing = true;
+	glGenQueries (2, this->m_timerQueries);
+    }
+
     this->m_output = new Output::HeadlessOutput (context, *this, this->m_size);
     this->openFrameStream ();
 }
 
 HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
     delete this->m_output;
+
+    if (this->m_timing) {
+	glDeleteQueries (2, this->m_timerQueries);
+    }
 
     if (this->m_streamFd >= 0) {
 	close (this->m_streamFd);
@@ -199,7 +218,8 @@ void HeadlessOpenGLDriver::initEGL () {
 void HeadlessOpenGLDriver::openFrameStream () {
     const auto& path = this->m_context.settings.render.frameStream;
 
-    if (path.empty ()) {
+    // frames nobody reads are not worth reading back: draw them as if there were no stream
+    if (path.empty () || path == "/dev/null") {
 	return;
     }
 
@@ -307,7 +327,34 @@ bool HeadlessOpenGLDriver::flushFrame (const int timeoutMs) {
 Output::Output& HeadlessOpenGLDriver::getOutput () { return *this->m_output; }
 
 float HeadlessOpenGLDriver::getRenderTime () const {
-    return std::chrono::duration<float> (std::chrono::steady_clock::now () - this->m_startTime).count ();
+    if (this->m_fixedStep > 0.0f) {
+	return static_cast<float> (this->m_frameCounter) * this->m_fixedStep;
+    }
+
+    return static_cast<float> (secondsSince (this->m_startTime));
+}
+
+void HeadlessOpenGLDriver::logFrameTiming (
+    const double wait, const double draw, const double readback, const double write
+) {
+    // the query of the frame before last has had a whole frame to finish; reading it never stalls
+    const GLuint previous = this->m_timerQueries[(this->m_frameCounter + 1) % 2];
+    GLint available = 0;
+    GLuint64 gpuNanoseconds = 0;
+
+    if (this->m_frameCounter > 0) {
+	glGetQueryObjectiv (previous, GL_QUERY_RESULT_AVAILABLE, &available);
+
+	if (available) {
+	    glGetQueryObjectui64v (previous, GL_QUERY_RESULT, &gpuNanoseconds);
+	}
+    }
+
+    sLog.out (
+	"LWE-FRAMETIME frame=", this->m_frameCounter, " wait=", wait * 1000.0, " draw=", draw * 1000.0,
+	" readback=", readback * 1000.0, " write=", write * 1000.0,
+	" gpu=", available ? static_cast<double> (gpuNanoseconds) / 1e6 : -1.0
+    );
 }
 
 bool HeadlessOpenGLDriver::closeRequested () { return this->m_streamClosed; }
@@ -335,8 +382,14 @@ void HeadlessOpenGLDriver::dispatchEventQueue () {
 	return;
     }
 
-    const float minimumTime = 1.0f / static_cast<float> (std::max (1, this->m_context.settings.render.maximumFPS));
-    const float startTime = this->getRenderTime ();
+    const double minimumTime = 1.0 / static_cast<double> (std::max (1, this->m_context.settings.render.maximumFPS));
+    const auto startTime = std::chrono::steady_clock::now ();
+    // everything since the last frame was done: the main loop's own work and any wait for the reader
+    const double waited = std::chrono::duration<double> (startTime - this->m_frameDone).count ();
+
+    if (this->m_timing) {
+	glBeginQuery (GL_TIME_ELAPSED, this->m_timerQueries[this->m_frameCounter % 2]);
+    }
 
     glBindFramebuffer (GL_FRAMEBUFFER, 0);
     glClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -345,19 +398,36 @@ void HeadlessOpenGLDriver::dispatchEventQueue () {
 	this->getApp ().update (viewport);
     }
 
+    if (this->m_timing) {
+	glEndQuery (GL_TIME_ELAPSED);
+    }
+
+    const double drawn = secondsSince (startTime);
+
     if (this->m_streamFd >= 0) {
 	this->captureFrame ();
-	this->flushFrame (0);
     } else {
 	// nothing presents the frame, so wait for it here to keep the frame pacing honest
 	glFinish ();
     }
 
+    const double captured = secondsSince (startTime);
+
+    if (this->m_streamFd >= 0) {
+	this->flushFrame (0);
+    }
+
+    if (this->m_timing) {
+	this->logFrameTiming (waited, drawn, captured - drawn, secondsSince (startTime) - captured);
+    }
+
     this->m_frameCounter++;
 
-    if (const float elapsed = this->getRenderTime () - startTime; elapsed < minimumTime) {
-	usleep (static_cast<useconds_t> ((minimumTime - elapsed) * 1000000.0f));
+    if (const double elapsed = secondsSince (startTime); elapsed < minimumTime) {
+	usleep (static_cast<useconds_t> ((minimumTime - elapsed) * 1000000.0));
     }
+
+    this->m_frameDone = std::chrono::steady_clock::now ();
 }
 
 void* HeadlessOpenGLDriver::getProcAddress (const char* name) const {
