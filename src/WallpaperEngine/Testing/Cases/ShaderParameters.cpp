@@ -236,3 +236,69 @@ TEST_CASE ("samplers annotated formatcombo ask for a TEX<slot>FORMAT combo", "[s
     CHECK (shader.shader.getFragment ().getFormatComboSlots () == std::set<int> { 1, 2 });
     CHECK (shader.shader.getVertex ().getFormatComboSlots ().empty ());
 }
+
+// HLSL accepts names GLSL reserves; Blend and Blend Gradient declare a local `input` in their WRITEALPHA branch, which
+// glslang refused, so the whole effect was skipped.
+TEST_CASE ("names GLSL reserves but HLSL accepts are renamed", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"reserved.vert",
+	"attribute vec3 a_Position;\n"
+	"attribute vec2 a_TexCoord;\n"
+	"varying vec2 output;\n"
+	"void main() {\n"
+	"\toutput = a_TexCoord;\n"
+	"\tgl_Position = vec4(a_Position, 1.0);\n"
+	"}\n"
+    );
+    folder.write (
+	"reserved.frag",
+	"uniform sampler2D g_Texture0; // {\"hidden\":true}\n"
+	"varying vec2 output;\n"
+	"struct Sample { vec4 filter; };\n"
+	"void main() {\n"
+	"\tvec4 input = texSample2D(g_Texture0, output);\n"
+	"\tSample smooth;\n"
+	"\tsmooth.filter = input;\n"
+	"\tvec3 flat = smooth.filter.rgb;\n"
+	"\tgl_FragColor = vec4(flat, input.a);\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const ComboMap combos;
+    const TextureMap textures;
+    const ShaderConstantMap constants;
+    Shader shader (locator, "reserved", combos, combos, textures, textures, constants, constants);
+
+    GLSLContext::Translation translation;
+    REQUIRE_NOTHROW (translation = GLSLContext::get ().toGlsl (shader.vertex (), shader.fragment ()));
+    CHECK (translation.fragmentUniforms == std::set<std::string> { "g_Texture0" });
+    CHECK (translation.vertex.find ("_lwe_output") != std::string::npos);
+    CHECK (translation.fragment.find ("_lwe_output") != std::string::npos);
+}
+
+// The pass finds uniforms and attributes by name, so a reserved word declared as one is left alone
+TEST_CASE ("reserved words declared as uniforms keep their name", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"named.vert", "attribute vec3 a_Position;\nvoid main() {\n\tgl_Position = vec4(a_Position, 1.0);\n}\n"
+    );
+    folder.write (
+	"named.frag",
+	"uniform float filter; // {\"material\":\"filter\",\"default\":1}\n"
+	"void main() {\n"
+	"\tvec4 input = vec4(filter);\n"
+	"\tgl_FragColor = input;\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const ComboMap combos;
+    const TextureMap textures;
+    const ShaderConstantMap constants;
+    Shader shader (locator, "named", combos, combos, textures, textures, constants, constants);
+    const auto& fragment = shader.fragment ();
+
+    CHECK (fragment.find ("#define input _lwe_input") != std::string::npos);
+    CHECK (fragment.find ("#define filter") == std::string::npos);
+    CHECK (shader.vertex ().find ("_lwe_") == std::string::npos);
+}
