@@ -13,7 +13,8 @@ struct Storage {
 /**
  * The smallest color-renderable GL storage for a render target format. GL doesn't guarantee three-channel
  * 8-bit or half-float render targets (Direct3D 11, which Wallpaper Engine draws with, has neither), so those
- * get an alpha channel; block compressed formats can't be drawn to and use RGBA8.
+ * get an alpha channel; block compressed formats can't be drawn to and RGB565 is not a GL 3.3 render target,
+ * so those use RGBA8.
  */
 Storage storageFor (const TextureFormat format) {
     switch (format) {
@@ -28,8 +29,6 @@ Storage storageFor (const TextureFormat format) {
 	    return { GL_RG8, GL_RG, GL_UNSIGNED_BYTE };
 	case TextureFormat_R8:
 	    return { GL_R8, GL_RED, GL_UNSIGNED_BYTE };
-	case TextureFormat_RGB565:
-	    return { GL_RGB565, GL_RGB, GL_UNSIGNED_SHORT_5_6_5 };
 	case TextureFormat_RGBa1010102:
 	    return { GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV };
 	default:
