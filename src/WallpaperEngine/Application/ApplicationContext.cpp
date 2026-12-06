@@ -605,6 +605,16 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.default_value<uint32_t> (5)
 	.store_into (this->settings.screenshot.delay);
 
+    screenshotGroup.add_argument ("--headless")
+	.help ("Renders off screen at the --window size, without a window; exits after --screenshot")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.render.headless = true; });
+
+    screenshotGroup.add_argument ("--frame-stream")
+	.help ("With --headless, writes every frame as raw RGBA with a 16-byte header to this file or pipe")
+	.default_value ("")
+	.action ([this] (const std::string& value) -> void { this->settings.render.frameStream = value; });
+
     auto& contentGroup = program.add_group ("Content options");
 
     contentGroup.add_argument ("--assets-dir", "--assetsfolder")
@@ -868,6 +878,7 @@ void ApplicationContext::loadSettingsFromArgv () {
 	// perform some extra validation on the inputs
 	this->validateAssets ();
 	this->validateScreenshot ();
+	this->validateHeadless ();
 
 	// setup application state
 	this->state.general.keepRunning = true;
@@ -916,6 +927,32 @@ void ApplicationContext::validateAssets () {
 	// set current path as assets' folder
 	this->settings.general.assets = std::filesystem::canonical ("/proc/self/exe").parent_path () / "assets";
     }
+}
+
+void ApplicationContext::validateHeadless () {
+    if (!this->settings.render.frameStream.empty () && !this->settings.render.headless) {
+	sLog.exception ("--frame-stream needs --headless");
+    }
+
+    if (!this->settings.render.headless) {
+	return;
+    }
+
+    if (this->settings.render.mode == DESKTOP_BACKGROUND) {
+	sLog.exception ("--headless renders off screen and cannot draw on a screen's background");
+    }
+
+    if (!this->settings.screenshot.take && this->settings.render.frameStream.empty ()) {
+	sLog.exception ("--headless needs --screenshot or --frame-stream, or nothing would see its frames");
+    }
+
+    if (this->settings.general.daemonMode) {
+	sLog.exception ("--headless cannot be used with --daemon");
+    }
+
+    // nothing off screen can be covered by a fullscreen app
+    this->settings.render.pauseOnFullscreen = false;
+    this->settings.render.fullscreenBehavior = FullscreenBehavior::Off;
 }
 
 void ApplicationContext::validateScreenshot () const {

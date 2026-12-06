@@ -272,6 +272,19 @@ if(DEMOMODE)
         src/recording.h)
     message(WARNING "Enabling demo mode will automatically record 5 seconds and stop the software. This is used internally to produce the video seen on the website as a sort of status report")
 endif()
+# off-screen rendering (--headless) needs only EGL, not a window system
+if(OpenGL_EGL_FOUND)
+    message(STATUS "EGL found, enabling --headless")
+    set(HEADLESS_SUPPORT_FOUND TRUE)
+    set(HEADLESS_LIBRARIES ${OPENGL_egl_LIBRARY})
+    set(HEADLESS_SOURCES
+        src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h
+        src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.cpp
+        src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h
+        src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.cpp
+        src/WallpaperEngine/Input/Drivers/HeadlessMouseInput.h)
+endif()
+
 if(NOT WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)
     message(WARNING "No window server detected at build time. You will only be able to preview backgrounds")
 endif()
@@ -680,6 +693,7 @@ add_library(
     ${COMMON_SOURCES}
     ${WAYLAND_SOURCES}
     ${X11_SOURCES}
+    ${HEADLESS_SOURCES}
     ${DEMOMODE_SOURCES})
 
 target_link_libraries (linux-wallpaperengine-lib PUBLIC
@@ -694,6 +708,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     Freetype::Freetype
     ${WAYLAND_LIBRARIES}
     ${X11_LIBRARIES}
+    ${HEADLESS_LIBRARIES}
     ${DBUS_LIBRARIES}
     kissfft
     glslang
@@ -752,6 +767,10 @@ endif()
 
 if(WAYLAND_SUPPORT_FOUND)
     target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_WAYLAND)
+endif()
+
+if(HEADLESS_SUPPORT_FOUND)
+    target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_HEADLESS)
 endif()
 
 if(WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)

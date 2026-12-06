@@ -184,6 +184,11 @@ public:
 		/** Which wlr-layer-shell layer to use for desktop backgrounds */
 		WAYLAND_LAYER layer;
 	    } wayland;
+
+	    /** Render off screen, without a window or a display server, at the --window size */
+	    bool headless;
+	    /** Where an off-screen run writes every frame it renders; empty for none */
+	    std::filesystem::path frameStream;
 	} render;
 
 	/**
@@ -260,6 +265,8 @@ public:
             .wayland = {
                 .layer = WAYLAND_LAYER_BOTTOM,
             },
+            .headless = false,
+            .frameStream = "",
         },
         .audio = {
             .enabled = true,
@@ -298,6 +305,11 @@ private:
      * Validates the screenshot settings
      */
     void validateScreenshot () const;
+
+    /**
+     * Validates the off-screen settings
+     */
+    void validateHeadless ();
 
     /**
      * Validates a background parameter and returns the real bgIdOrPath to it

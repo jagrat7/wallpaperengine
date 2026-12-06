@@ -70,6 +70,12 @@ const char* engineHelpText () {
                                         tools such as pywal.
   --screenshot-delay <frames>           How many frames to wait before taking the --screenshot.
                                         Default 5. Counted in frames, 0 to 5.
+  --headless                            Renders off screen at the --window size, with no window and
+                                        no display server, and exits once the --screenshot is saved.
+  --frame-stream <file>                 With --headless, writes every frame to this file or pipe as
+                                        a 16-byte header (LWEF, then width, height and frame number
+                                        as little-endian uint32) and RGBA pixels, top row first; a
+                                        reader that stops reading pauses rendering.
   --assetsfolder, --assets-dir <folder> Folder holding Wallpaper Engine's shared assets that
                                         wallpapers build on. Default Wallpaper Engine's assets
                                         folder from the Steam install, else an assets folder next to

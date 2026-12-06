@@ -15,6 +15,9 @@
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/CTexture.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
+#ifdef ENABLE_HEADLESS
+#include "WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h"
+#endif /* ENABLE_HEADLESS */
 #include "WallpaperEngine/Render/FBOProvider.h"
 #include "WallpaperEngine/Render/MirrorOwner.h"
 #include "WallpaperEngine/Render/OverlayLabel.h"
@@ -880,8 +883,7 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
     const auto extension = filename.extension ();
     const std::string extStr = extension.string ();
 
-    // Offload pixel processing and saving to a background thread to avoid hitches
-    std::thread ([captures, width, height, vflip, extStr, filename] () {
+    const auto save = [captures, width, height, vflip, extStr, filename] () {
 	auto* bitmap = new uint8_t[width * height * 3] { 0 };
 
 	for (const auto& capture : captures) {
@@ -922,10 +924,28 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 	}
 
 	delete[] bitmap;
-    }).detach ();
+    };
+
+    // an off-screen run exits right after the screenshot, so the file must be complete by then
+    if (this->m_context.settings.render.headless) {
+	save ();
+    } else {
+	// Offload pixel processing and saving to a background thread to avoid hitches
+	std::thread (save).detach ();
+    }
 }
 
 void WallpaperApplication::setupOutput () {
+    if (this->m_context.settings.render.headless) {
+#ifdef ENABLE_HEADLESS
+	this->m_videoDriver = std::make_unique<Render::Drivers::HeadlessOpenGLDriver> (this->m_context, *this);
+	this->m_fullScreenDetector = std::make_unique<Render::Drivers::Detectors::FullScreenDetector> (this->m_context);
+	return;
+#else
+	sLog.exception ("--headless needs EGL, which this build was compiled without");
+#endif /* ENABLE_HEADLESS */
+    }
+
     const char* XDG_SESSION_TYPE = getenv ("XDG_SESSION_TYPE");
 
     if (!XDG_SESSION_TYPE) {
@@ -1326,6 +1346,11 @@ void WallpaperApplication::render () {
 
     this->takeScreenshot (this->m_context.settings.screenshot.path);
     this->m_screenShotTaken = true;
+
+    if (this->m_context.settings.render.headless && this->m_context.settings.render.frameStream.empty ()) {
+	sLog.out ("Screenshot saved, stopping");
+	this->m_context.state.general.keepRunning = false;
+    }
 }
 
 void WallpaperApplication::cleanup () {
