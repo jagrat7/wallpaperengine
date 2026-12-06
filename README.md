@@ -69,14 +69,16 @@ now look right, and the ones that do not are how the work continues.
   and torn down to zero when it is not.
 - A daemon mode with a Unix-socket command API: switch wallpapers, query status,
   pause, and change settings live without restarting anything. Choosing what to
-  show and when is the client's job; the engine has no playlists of its own.
+  show and when is the client's job; the engine has no lane system. Its one
+  rotation is upstream's `--playlist` (also `--steamplaylist`), which plays a
+  playlist saved in Wallpaper Engine's own config.json.
 - The daemon owns its own state: the wallpaper on screen and the playback
   settings persist to disk and restore on boot, so a service restart is
   invisible and no client has to babysit the engine. A crash-loop guard boots
   it idle when the last two boots each died within 60 seconds of starting, and
-  then holds every `show` a client marks `"automatic": true` until a plain
-  `show` puts a wallpaper up. Until then the `status` reply (and
-  `lwe status --json`) reports `"restore_refused": true`.
+  then holds the `--playlist` timer and every `show` a client marks
+  `"automatic": true` until a plain `show` puts a wallpaper up. Until then the
+  `status` reply (and `lwe status --json`) reports `"restore_refused": true`.
 - Live property reload, a fullscreen-app policy handled by the engine itself
   (keep playing, pause, or free the outputs until the fullscreen window closes;
   stop frees the outputs only on the Wayland desktop and pauses elsewhere), and a
@@ -261,8 +263,8 @@ Good to know:
 - With `--daemon`, a saved state brings back light dimming, light falloff and
   sound strength right after launch and shows the wallpaper that was on screen,
   with its own speed and color or else these flags' values. A wallpaper on the
-  command line (`--wallpaper`, alone or after `--screen` or `--span`) skips the
-  saved state. The `config` block
+  command line (`--wallpaper`, alone or after `--screen` or `--span`, or
+  `--steamplaylist` after `--screen`) skips the saved state. The `config` block
   shows the flags' values. Two engines started with different `--socket` paths
   still share one saved state; give each its own `XDG_STATE_HOME`.
 - A `show` command that carries its own caps or texture choices keeps them for
@@ -276,7 +278,7 @@ linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --resclamp 0 --textur
 
 ### Plainer flag names
 
-Every flag keeps its old spelling. Fourteen also have a plainer name. Both
+Every flag keeps its old spelling. Fifteen also have a plainer name. Both
 spellings are the same flag, so giving both for a flag that can appear only once
 is refused.
 
@@ -285,6 +287,7 @@ is refused.
 | `--screen` | `-r`, `--screen-root` |
 | `--span` | `--screen-span` |
 | `--wallpaper` | `-b`, `--bg` |
+| `--steamplaylist` | `--playlist` |
 | `--edge` | `--clamp` |
 | `--mute` | `-s`, `--silent` |
 | `--no-automute` | `--noautomute` |

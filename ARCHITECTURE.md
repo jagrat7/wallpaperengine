@@ -179,8 +179,9 @@ therefore comes back on the wallpaper that was actually on screen. A restart is 
 without any client connected. A crash-loop guard tracks boot survival in
 `boot-history.json`: when the last two boots died within 60 seconds of starting,
 restore is refused and the engine boots idle, naming the re-arm path in its log. It then
-holds any `show` marked `"automatic": true` and reports `restore_refused` in status, until
-a `show` without that mark succeeds (`Application/BootGuard.cpp::release`). A state file
+holds the `--playlist` timer and any `show` marked `"automatic": true`, and reports
+`restore_refused` in status, until a `show` without that mark succeeds
+(`Application/BootGuard.cpp::release`); the playlist timer then runs a full delay from it. A state file
 written by an older build that still carries lane, playlist or schedule fields loads; those
 fields are ignored and dropped at the next write.
 systemd starts the engine at graphical-session; no client needs to exist.
@@ -208,10 +209,21 @@ project first, then invokes `applyShowCore`
 
 ### 2.5 What to show next is the client's call
 
-The engine has no playlists, rotation timer, schedule or history. It shows one
-wallpaper at a time, the last `show` it was given, and a client that wants a
-playlist sends the next `show` itself. `set-fit` changes the zoom and pan of the
-wallpaper on screen and is saved with its show args.
+The engine has no lane system: no socket playlists, rotation verbs, schedule or
+history. It shows one wallpaper at a time, the last `show` it was given, and a client
+that wants a playlist sends the next `show` itself. `set-fit` changes the zoom and pan
+of the wallpaper on screen and is saved with its show args.
+
+The one rotation the engine runs is upstream's `--playlist` (also `--steamplaylist`). At
+launch it reads the named playlist from Wallpaper Engine's own config.json
+(`ApplicationContext.cpp::getPlaylistFromConfig`) and then, from the per-frame update,
+swaps the wallpaper of its screen, or of the window, every `delay` minutes (at least
+one), in order or shuffled, skipping items that fail to load
+(`WallpaperApplication.cpp::updatePlaylists`, `WallpaperApplication.cpp::advancePlaylist`).
+Paused time does not count unless the playlist sets `updateonpause`. It is fixed at
+launch: no verb changes it, the state file does not save it, and a `show` does not stop
+it, so the next advance replaces the shown wallpaper. A `--playlist` after `--screen`
+is a command-line wallpaper, so that boot never restores saved state.
 
 ### 2.6 Output lifecycle: release / acquire / deadman / fullscreen-stop / app rule
 
@@ -428,8 +440,9 @@ compiles:
    One caveat when adding one: a client that starts the engine may set several of
    these in its environment, so the value in force at runtime may have been decided
    by the client rather than at the getenv site.
-5. **The engine shows, the client schedules.** The engine has no timer that changes
-   the wallpaper; every change arrives as a `show`. Output holds stack by reason; a
+5. **The engine shows, the client schedules.** The only timer that changes the
+   wallpaper is upstream's `--playlist`, fixed at launch; every other change arrives
+   as a `show`. Output holds stack by reason; a
    Verb hold cannot be downgraded.
 6. **The client and engine agree through the socket, not through files** - except
    the texture cache described in section 2.7. If you add
