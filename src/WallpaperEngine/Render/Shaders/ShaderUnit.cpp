@@ -962,7 +962,8 @@ void ShaderUnit::parseParameterConfiguration (
 	    }
 	}
 
-	if (textureName != data.end ()) {
+	// an empty default is no default: the slot stays unbound, as in Wallpaper Engine (0x14014d970, 0x1401a1d10)
+	if (textureName != data.end () && textureName->is_string () && !textureName->get<std::string> ().empty ()) {
 	    this->m_defaultTextures.emplace (index, *textureName);
 	}
 

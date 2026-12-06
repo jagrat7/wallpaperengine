@@ -302,3 +302,29 @@ TEST_CASE ("reserved words declared as uniforms keep their name", "[shaders]") {
     CHECK (fragment.find ("#define filter") == std::string::npos);
     CHECK (shader.vertex ().find ("_lwe_") == std::string::npos);
 }
+
+// Refraction's normal map is annotated "default":"". Wallpaper Engine only looks a default up when its name isn't empty
+// (0x14014d970, 0x1401a1d10), so the slot stays unbound instead of asking for a texture named "".
+TEST_CASE ("an empty texture default is no default", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"defaults.vert", "attribute vec3 a_Position;\nvoid main() {\n\tgl_Position = vec4(a_Position, 1.0);\n}\n"
+    );
+    folder.write (
+	"defaults.frag",
+	"uniform sampler2D g_Texture0; // {\"hidden\":true}\n"
+	"uniform sampler2D g_Texture1; // {\"label\":\"normal\",\"default\":\"\",\"format\":\"normalmap\"}\n"
+	"uniform sampler2D g_Texture2; // {\"label\":\"noise\",\"default\":\"util/noise\"}\n"
+	"void main() {\n"
+	"\tgl_FragColor = texSample2D(g_Texture0, vec2(0.5)) + texSample2D(g_Texture1, vec2(0.5)) + "
+	"texSample2D(g_Texture2, vec2(0.5));\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "defaults", {});
+    const auto& textures = shader.shader.getFragment ().getTextures ();
+
+    CHECK_FALSE (textures.contains (1));
+    REQUIRE (textures.contains (2));
+    CHECK (textures.at (2) == "util/noise");
+}
