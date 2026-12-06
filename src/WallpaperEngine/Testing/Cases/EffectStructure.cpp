@@ -223,3 +223,24 @@ TEST_CASE ("Effect property keyframes keep their timeline") {
     CHECK (animation->evaluate (1.0).x == Catch::Approx (0.5f).margin (0.01));
     CHECK (animation->evaluate (2.0).x == Catch::Approx (0.0f).margin (0.001));
 }
+
+TEST_CASE ("Effect functions keep the FBOs their clear action names") {
+    const JSON effect = {
+	{ "passes", JSON::array () },
+	{ "functions",
+	  {
+	      { "clearVelocity", { { "action", "clear" }, { "fbos", { "_rt_SmokeVelocity1", "_rt_SmokeVelocity2" } } } },
+	      { "clearDye", { { "action", "clear" }, { "fbos", { "_rt_SmokeDye1", "_rt_SmokeDye2" } } } },
+	      { "unknown", { { "action", "reset" }, { "fbos", { "_rt_SmokeDye1" } } } },
+	      { "empty", { { "action", "clear" }, { "fbos", JSON::array () } } },
+	  } },
+    };
+
+    const auto parsed = EffectParser::parse (effect, emptyProject ());
+
+    REQUIRE (parsed->functions.size () == 2);
+    CHECK (parsed->functions[0].name == "clearDye");
+    CHECK (parsed->functions[0].fbos == std::vector<std::string> { "_rt_SmokeDye1", "_rt_SmokeDye2" });
+    CHECK (parsed->functions[1].name == "clearVelocity");
+    CHECK (parsed->functions[1].fbos == std::vector<std::string> { "_rt_SmokeVelocity1", "_rt_SmokeVelocity2" });
+}

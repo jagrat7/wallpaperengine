@@ -21,5 +21,6 @@ private:
     static std::map<int, EffectConditions> parseBindConditions (const JSON& it);
     static EffectConditions parseConditions (const JSON& it);
     static std::vector<FBOUniquePtr> parseFBOs (const JSON& it);
+    static std::vector<EffectFunction> parseFunctions (const JSON& it);
 };
 } // namespace WallpaperEngine::Data::Parsers

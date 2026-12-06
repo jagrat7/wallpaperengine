@@ -23,6 +23,7 @@ EffectUniquePtr EffectParser::load (const Project& project, const std::string& f
 EffectUniquePtr EffectParser::parse (const JSON& it, const Project& project) {
     const auto dependencies = it.optional ("dependencies");
     const auto fbos = it.optional ("fbos");
+    const auto functions = it.optional ("functions");
 
     return std::make_unique<Effect> (Effect {
 	.name = it.optional<std::string> ("name", ""),
@@ -32,6 +33,7 @@ EffectUniquePtr EffectParser::parse (const JSON& it, const Project& project) {
 	.dependencies = dependencies.has_value () ? parseDependencies (*dependencies) : std::vector<std::string> {},
 	.passes = parseEffectPasses (it.require ("passes", "Effect file must have passes"), project),
 	.fbos = fbos.has_value () ? parseFBOs (*fbos) : std::vector<FBOUniquePtr> {},
+	.functions = functions.has_value () ? parseFunctions (*functions) : std::vector<EffectFunction> {},
     });
 }
 
@@ -161,6 +163,40 @@ EffectConditions EffectParser::parseConditions (const JSON& it) {
 		    : comparison == "le"         ? EffectCondition::LessEqual
 						 : EffectCondition::Equal,
 	    });
+	}
+    }
+
+    return result;
+}
+
+std::vector<EffectFunction> EffectParser::parseFunctions (const JSON& it) {
+    std::vector<EffectFunction> result = {};
+
+    if (!it.is_object ()) {
+	return result;
+    }
+
+    // Wallpaper Engine keeps only "clear" actions that name at least one FBO (0x1401e3240)
+    for (const auto& [name, function] : it.items ()) {
+	if (!function.is_object () || function.optional<std::string> ("action", "") != "clear") {
+	    continue;
+	}
+
+	const auto fbos = function.find ("fbos");
+	if (fbos == function.end () || !fbos->is_array ()) {
+	    continue;
+	}
+
+	EffectFunction parsed = { .name = name, .fbos = {} };
+
+	for (const auto& fbo : *fbos) {
+	    if (fbo.is_string () && !fbo.get<std::string> ().empty ()) {
+		parsed.fbos.push_back (fbo.get<std::string> ());
+	    }
+	}
+
+	if (!parsed.fbos.empty ()) {
+	    result.push_back (std::move (parsed));
 	}
     }
 

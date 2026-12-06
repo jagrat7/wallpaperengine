@@ -87,6 +87,16 @@ struct EffectPass {
     std::map<int, EffectConditions> bindConditions;
 };
 
+/**
+ * A named action scripts can run on the effect. Wallpaper Engine (0x1401e3240) only loads "clear" functions,
+ * which clear FBOs to their clear color when a script calls executeMaterialFunction (0x1401ea470)
+ */
+struct EffectFunction {
+    std::string name;
+    /** The FBOs this function clears */
+    std::vector<std::string> fbos;
+};
+
 struct Effect {
     /** Effect's name for the UI */
     std::string name;
@@ -102,5 +112,7 @@ struct Effect {
     std::vector<EffectPassUniquePtr> passes;
     /** The fbos declared by this effect */
     std::vector<FBOUniquePtr> fbos;
+    /** The functions scripts can run on this effect */
+    std::vector<EffectFunction> functions;
 };
 } // namespace WallpaperEngine::Data::Model
