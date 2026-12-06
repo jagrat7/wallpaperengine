@@ -48,6 +48,17 @@ inline constexpr int RESOLUTION_SLOTS = 10;
 inline const glm::vec4 EMPTY_TEXTURE_RESOLUTION { 2.0f, 2.0f, 2.0f, 2.0f };
 
 /**
+ * g_Texture<n>Texel: one texel's size in uv and the texture's size, (1 / width, 1 / height, width, height), from the
+ * texture size g_Texture<n>Resolution reports first; an empty slot reports (0.5, 0.5, 2, 2) (0x1400d8250, cases 0x48
+ * to 0x51)
+ *
+ * @param resolution The slot's g_Texture<n>Resolution
+ */
+[[nodiscard]] constexpr glm::vec4 texel (const glm::vec4& resolution) {
+    return { 1.0f / resolution.x, 1.0f / resolution.y, resolution.x, resolution.y };
+}
+
+/**
  * g_PointerState: x and y hold 1 while the left button is down, z is 1 only on the frame it went
  * down and w stays 0 (0x1400d8250, case 0x6a, from the button bits at +0xa4)
  *

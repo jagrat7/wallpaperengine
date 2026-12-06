@@ -10,6 +10,7 @@
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/FBOProvider.h"
+#include "EngineUniforms.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/Shaders/Shader.h"
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariable.h"
@@ -185,6 +186,8 @@ private:
     void setupShaderVariables ();
     void setupUniforms ();
     void setupTextureUniforms ();
+    /** Recomputes g_Texture<n>Texel from the slots' current resolutions */
+    void refreshTextureTexels ();
     void setupAttributes ();
     void addAttribute (const std::string& name, GLint type, GLint elements, const GLuint* value);
     void addUniform (ShaderVariable* value);
@@ -271,6 +274,10 @@ private:
     std::shared_ptr<const TextureProvider> m_input = nullptr;
     std::shared_ptr<const TextureProvider> m_previousInput = nullptr;
     glm::vec4 m_texture0Resolution = {};
+    // g_Texture<n>Texel follows g_Texture<n>Resolution, which a slot's texture can change while it plays
+    std::array<const glm::vec4*, EngineUniforms::RESOLUTION_SLOTS> m_textureResolutions = {};
+    std::array<glm::vec4, EngineUniforms::RESOLUTION_SLOTS> m_textureTexels = {};
+    bool m_usesTextureTexels = false;
     std::shared_ptr<const CFBO> m_resolvedDrawTo = nullptr;
     float m_frameTime = 0.0f;
     // LightingV1 staging block + whether this pass's program actually consumes it

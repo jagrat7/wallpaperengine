@@ -152,3 +152,11 @@ TEST_CASE ("an intermediate pass's effect model-view-projection is the texture p
 	}
     }
 }
+
+TEST_CASE ("g_Texture<n>Texel is one texel's uv size and the texture size", "[uniforms]") {
+    const glm::vec4 texel = EngineUniforms::texel ({ 1024.0f, 512.0f, 1000.0f, 500.0f });
+    CHECK (texel == glm::vec4 (1.0f / 1024.0f, 1.0f / 512.0f, 1024.0f, 512.0f));
+
+    // an empty slot is a 2x2 texture
+    CHECK (EngineUniforms::texel (EngineUniforms::EMPTY_TEXTURE_RESOLUTION) == glm::vec4 (0.5f, 0.5f, 2.0f, 2.0f));
+}

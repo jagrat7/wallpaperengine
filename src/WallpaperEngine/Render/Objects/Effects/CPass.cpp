@@ -257,6 +257,9 @@ void CPass::setupRenderTexture () {
     if (texture0 != nullptr) {
 	this->m_texture0Resolution = *texture0->getResolution ();
     }
+    if (this->m_usesTextureTexels) {
+	this->refreshTextureTexels ();
+    }
 
     // used in animations when one of the frames is vertical instead of horizontal
     // rotation with translation = origin and end of the image to display
@@ -1372,6 +1375,7 @@ void CPass::setupTextureUniforms () {
 	this->addUniform (namestream.str (), texture->getResolution ());
 	if (textureIndex >= 0 && textureIndex < EngineUniforms::RESOLUTION_SLOTS) {
 	    resolved[textureIndex] = true;
+	    this->m_textureResolutions[textureIndex] = texture->getResolution ();
 	}
     }
 
@@ -1382,6 +1386,24 @@ void CPass::setupTextureUniforms () {
     }
 
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
+    this->m_textureResolutions[0] = &this->m_texture0Resolution;
+
+    this->m_usesTextureTexels = false;
+    for (int slot = 0; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
+	const std::string name = "g_Texture" + std::to_string (slot) + "Texel";
+	this->addUniform (name, &this->m_textureTexels[slot]);
+	this->m_usesTextureTexels = this->m_usesTextureTexels || this->m_uniforms.contains (name);
+    }
+    this->refreshTextureTexels ();
+}
+
+void CPass::refreshTextureTexels () {
+    for (int slot = 0; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
+	this->m_textureTexels[slot] = EngineUniforms::texel (
+	    this->m_textureResolutions[slot] != nullptr ? *this->m_textureResolutions[slot]
+							 : EngineUniforms::EMPTY_TEXTURE_RESOLUTION
+	);
+    }
 }
 
 void CPass::setupUniforms () {
