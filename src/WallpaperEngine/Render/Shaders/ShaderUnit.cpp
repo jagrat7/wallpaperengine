@@ -412,6 +412,8 @@ void ShaderUnit::preprocessIncludes () {
 	// keeps track of the start and end of ifdefs to look for the right
 	// place to put the includes in
 	std::stack<size_t> ifdefStack;
+	// set when the includes must go before an #if that opens the file, which has no line before it to follow
+	bool atFileStart = false;
 
 	// start looking for #if and #endif results and add to the stack so we find the start of the current chain of
 	// ifdefs and use that as point
@@ -449,7 +451,8 @@ void ShaderUnit::preprocessIncludes () {
 		// Move to BEFORE the #if so includes are available to all branches
 		// (e.g. genericropeparticle.vert has #if GS_ENABLED wrapping two main() functions).
 		size_t beforeIfdef = this->m_preprocessed.rfind ('\n', stackStart);
-		latest = (beforeIfdef != std::string::npos) ? beforeIfdef : 0;
+		atFileStart = beforeIfdef == std::string::npos;
+		latest = atFileStart ? 0 : beforeIfdef;
 	    }
 	}
 
@@ -457,8 +460,8 @@ void ShaderUnit::preprocessIncludes () {
 	// TODO: IS THIS GOOD ENOUGH? MAYBE WE SHOULD BE GETTING THE FIRST #IF BLOCK INSTEAD?
 	latest = std::min (latest, start);
 
-	// finally insert it there
-	this->m_preprocessed.insert (latest + 1, this->m_includes + '\n');
+	// finally insert it there, after the newline latest points at
+	this->m_preprocessed.insert (atFileStart ? 0 : latest + 1, this->m_includes + '\n');
 	includesAdded = true;
 	break;
     }
