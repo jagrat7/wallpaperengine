@@ -102,3 +102,11 @@ TEST_CASE ("g_PointerState marks the frame the button goes down and holds while 
     CHECK (EngineUniforms::pointerState (true, true) == glm::vec4 (1, 1, 0, 0));
     CHECK (EngineUniforms::pointerState (false, true) == glm::vec4 (0, 0, 0, 0));
 }
+
+TEST_CASE ("an empty texture slot reads as 2x2, so a mask's uv scale stays 1 instead of 0 / 0", "[uniforms]") {
+    const glm::vec4 r = EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
+    CHECK (r == glm::vec4 (2, 2, 2, 2));
+    // the masked-effect vertex shaders scale uv by g_Texture<n>Resolution.zw / .xy
+    CHECK (r.z / r.x == 1.0f);
+    CHECK (r.w / r.y == 1.0f);
+}

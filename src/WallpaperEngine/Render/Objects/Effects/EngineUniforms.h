@@ -27,6 +27,15 @@ namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
  * genericimage shaders read the layer alpha from g_UserAlpha, so only the layer's own material
  * passes take it
  */
+// g_Texture0Resolution to g_Texture9Resolution are the slots Wallpaper Engine fills (uniforms 0x3e to 0x47)
+inline constexpr int RESOLUTION_SLOTS = 10;
+
+/**
+ * g_Texture<n>Resolution for a slot with nothing bound: Wallpaper Engine reports it as a 2x2 texture
+ * (0x1400d8250, cases 0x3e to 0x47, null branch). Zero would make a shader's uv scale divide by zero
+ */
+inline const glm::vec4 EMPTY_TEXTURE_RESOLUTION { 2.0f, 2.0f, 2.0f, 2.0f };
+
 /**
  * g_PointerState: x and y hold 1 while the left button is down, z is 1 only on the frame it went
  * down and w stays 0 (0x1400d8250, case 0x6a, from the button bits at +0xa4)
