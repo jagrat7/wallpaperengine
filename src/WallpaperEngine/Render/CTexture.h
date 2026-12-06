@@ -10,6 +10,7 @@
 #include <GL/glew.h>
 #include <glm/vec4.hpp>
 #include <memory>
+#include <optional>
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
@@ -68,6 +69,23 @@ public:
      */
     void update () const override;
     bool isReady () const override;
+
+    /** How the pixels of a texture stored uncompressed reach GL */
+    struct PixelUpload {
+	GLint internalFormat;
+	GLenum format;
+	GLenum type;
+	uint32_t bytesPerPixel;
+    };
+
+    /**
+     * The GL storage for a texture format whose pixels are stored uncompressed, matching the Direct3D format
+     * Wallpaper Engine picks (0x1400d2970): RG88 and R8 are R8G8 and R8 unorm, RG1616F and R16F are R16G16 and R16
+     * float
+     *
+     * @return Nothing for block compressed formats and the ones we don't upload
+     */
+    [[nodiscard]] static std::optional<PixelUpload> pixelUpload (TextureFormat format);
 
 private:
     /**

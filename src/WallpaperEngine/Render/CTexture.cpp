@@ -438,6 +438,9 @@ void CTexture::createGL () {
 	    int height = mipmap->height;
 	    const uint32_t bufferSize = pixels.size;
 	    GLenum textureFormat = GL_RGBA;
+	    GLenum pixelType = GL_UNSIGNED_BYTE;
+	    // a decoded picture is always RGBA8
+	    uint64_t bytesPerPixel = 4;
 
 	    if (this->m_header->freeImageFormat != FIF_UNKNOWN) {
 		int fileChannels;
@@ -458,16 +461,13 @@ void CTexture::createGL () {
 	    } else {
 		glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
 
-		if (this->m_header->format == TextureFormat_R8) {
-		    textureFormat = GL_RED;
-		} else if (this->m_header->format == TextureFormat_RG88) {
-		    textureFormat = GL_RG;
+		const auto upload = pixelUpload (this->m_header->format);
+		if (upload.has_value ()) {
+		    textureFormat = upload->format;
+		    pixelType = upload->type;
 		}
 
-		const uint64_t bytesPerPixel = internalFormat == GL_R8                ? 1
-		    : internalFormat == GL_RG8                                        ? 2
-		    : internalFormat == GL_RGBA8 || internalFormat == GL_SRGB8_ALPHA8 ? 4
-										      : 0;
+		bytesPerPixel = upload.has_value () ? upload->bytesPerPixel : 0;
 		const uint64_t pixelCount = static_cast<uint64_t> (mipmap->width) * mipmap->height;
 
 		if (bytesPerPixel > 0 && pixelCount > bufferSize / bytesPerPixel) {
@@ -509,14 +509,12 @@ void CTexture::createGL () {
 		case GL_SRGB8_ALPHA8:
 		case GL_RG8:
 		case GL_R8:
+		case GL_RG16F:
+		case GL_R16F:
 		    glTexImage2D (
-			GL_TEXTURE_2D, glLevel, internalFormat, width, height, 0, textureFormat, GL_UNSIGNED_BYTE,
-			dataptr
+			GL_TEXTURE_2D, glLevel, internalFormat, width, height, 0, textureFormat, pixelType, dataptr
 		    );
-		    imageBytes += static_cast<uint64_t> (width) * height
-			* (internalFormat == GL_R8        ? 1
-			       : internalFormat == GL_RG8 ? 2
-							  : 4);
+		    imageBytes += static_cast<uint64_t> (width) * height * bytesPerPixel;
 		    break;
 		case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
 		case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
@@ -685,11 +683,29 @@ GLint CTexture::setupInternalFormat () const {
 	case TextureFormat_ARGB8888:
 	    return s_srgbAll ? GL_SRGB8_ALPHA8 : GL_RGBA8;
 	case TextureFormat_R8:
-	    return GL_R8;
 	case TextureFormat_RG88:
-	    return GL_RG8;
+	case TextureFormat_R16f:
+	case TextureFormat_RG1616f:
+	    return pixelUpload (this->m_header->format)->internalFormat;
 	default:
 	    sLog.exception ("Cannot determine texture format");
+    }
+}
+
+std::optional<CTexture::PixelUpload> CTexture::pixelUpload (const TextureFormat format) {
+    switch (format) {
+	case TextureFormat_ARGB8888:
+	    return PixelUpload { GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, 4 };
+	case TextureFormat_RG88:
+	    return PixelUpload { GL_RG8, GL_RG, GL_UNSIGNED_BYTE, 2 };
+	case TextureFormat_R8:
+	    return PixelUpload { GL_R8, GL_RED, GL_UNSIGNED_BYTE, 1 };
+	case TextureFormat_RG1616f:
+	    return PixelUpload { GL_RG16F, GL_RG, GL_HALF_FLOAT, 4 };
+	case TextureFormat_R16f:
+	    return PixelUpload { GL_R16F, GL_RED, GL_HALF_FLOAT, 2 };
+	default:
+	    return std::nullopt;
     }
 }
 
