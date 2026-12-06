@@ -20,8 +20,10 @@ using namespace WallpaperEngine::Application;
  *
  * With --frame-stream each rendered frame is also written to a file or pipe as a 16-byte header
  * (the ASCII magic "LWEF", then width, height and frame number as little-endian uint32) and the
- * RGBA pixels, top row first. A frame is only rendered once the previous one is fully written,
- * so a reader that stops reading pauses rendering; a reader that closes the pipe stops the engine.
+ * RGBA pixels, top row first. A frame is read back into a pixel buffer without waiting for the
+ * GPU and handed to the reader at the start of the next pass, once the GPU is done with it. A
+ * frame is only collected once the one before it is fully written, so a reader that stops
+ * reading pauses rendering; a reader that closes the pipe stops the engine.
  *
  * Two environment variables help measure it: LWE_FIXEDSTEP=<seconds> makes the clock advance by
  * exactly that much per frame, so two runs draw the same frames, and LWE_FRAMETIMING prints how
@@ -48,8 +50,13 @@ public:
 private:
     void initEGL ();
     void openFrameStream ();
-    /** Reads the frame just drawn into the stream buffer, header first */
-    void captureFrame ();
+    /** Starts copying the frame just drawn into the pixel buffer; the GPU finishes it later */
+    void readBackFrame ();
+    /**
+     * Moves the frame waiting in the pixel buffer into the stream buffer, header first.
+     * @return If there was one
+     */
+    bool collectFrame ();
     /**
      * Writes what is left of the current frame, waiting up to timeoutMs whenever the reader is
      * behind. @return If the whole frame has been written
@@ -72,8 +79,10 @@ private:
     int m_streamFd = -1;
     bool m_streamClosed = false;
     std::vector<uint8_t> m_frame;
-    std::vector<uint8_t> m_row;
     size_t m_frameWritten = 0;
+    GLuint m_pixelBuffer = 0;
+    bool m_frameReadBack = false;
+    uint32_t m_readBackNumber = 0;
     float m_fixedStep = 0.0f;
     bool m_timing = false;
     GLuint m_timerQueries[2] = { 0, 0 };

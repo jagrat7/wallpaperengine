@@ -147,6 +147,10 @@ HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
 	close (this->m_streamFd);
     }
 
+    if (this->m_pixelBuffer != 0) {
+	glDeleteBuffers (1, &this->m_pixelBuffer);
+    }
+
     if (this->m_display != EGL_NO_DISPLAY) {
 	eglMakeCurrent (this->m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 
@@ -251,8 +255,11 @@ void HeadlessOpenGLDriver::openFrameStream () {
 
     const size_t frameSize = FRAME_HEADER_SIZE + static_cast<size_t> (this->m_size.x) * this->m_size.y * 4;
     this->m_frame.resize (frameSize);
-    this->m_row.resize (static_cast<size_t> (this->m_size.x) * 4);
     this->m_frameWritten = frameSize;
+    glGenBuffers (1, &this->m_pixelBuffer);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, this->m_pixelBuffer);
+    glBufferData (GL_PIXEL_PACK_BUFFER, frameSize - FRAME_HEADER_SIZE, nullptr, GL_STREAM_READ);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
     // a buffer big enough for a whole frame lets it be handed over in one write; best effort,
     // and only one of the two applies (pipe or socket)
     const int bufferSize = static_cast<int> (std::min<size_t> (frameSize, 1 << 20));
@@ -262,7 +269,24 @@ void HeadlessOpenGLDriver::openFrameStream () {
     sLog.out ("Streaming frames to ", path);
 }
 
-void HeadlessOpenGLDriver::captureFrame () {
+void HeadlessOpenGLDriver::readBackFrame () {
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, 0);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, this->m_pixelBuffer);
+    glPixelStorei (GL_PACK_ALIGNMENT, 1);
+    glReadPixels (0, 0, this->m_size.x, this->m_size.y, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
+    // without a flush the copy may only start once the next frame's commands push it out
+    glFlush ();
+
+    this->m_frameReadBack = true;
+    this->m_readBackNumber = this->m_frameCounter;
+}
+
+bool HeadlessOpenGLDriver::collectFrame () {
+    if (!this->m_frameReadBack) {
+	return false;
+    }
+
     const int width = this->m_size.x;
     const int height = this->m_size.y;
     const size_t stride = static_cast<size_t> (width) * 4;
@@ -271,22 +295,28 @@ void HeadlessOpenGLDriver::captureFrame () {
     memcpy (this->m_frame.data (), "LWEF", 4);
     writeUint32 (this->m_frame.data () + 4, width);
     writeUint32 (this->m_frame.data () + 8, height);
-    writeUint32 (this->m_frame.data () + 12, this->m_frameCounter);
+    writeUint32 (this->m_frame.data () + 12, this->m_readBackNumber);
 
-    glBindFramebuffer (GL_READ_FRAMEBUFFER, 0);
-    glPixelStorei (GL_PACK_ALIGNMENT, 1);
-    glReadPixels (0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, this->m_pixelBuffer);
+    const auto* mapped = static_cast<const uint8_t*> (
+	glMapBufferRange (GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr> (stride * height), GL_MAP_READ_BIT)
+    );
 
-    // OpenGL reads the bottom row first; the stream is top row first
-    for (int y = 0; y < height / 2; y++) {
-	uint8_t* top = pixels + y * stride;
-	uint8_t* bottom = pixels + (height - y - 1) * stride;
-	memcpy (this->m_row.data (), top, stride);
-	memcpy (top, bottom, stride);
-	memcpy (bottom, this->m_row.data (), stride);
+    if (mapped != nullptr) {
+	// OpenGL reads the bottom row first; the stream is top row first
+	for (int y = 0; y < height; y++) {
+	    memcpy (pixels + y * stride, mapped + (height - y - 1) * stride, stride);
+	}
+
+	glUnmapBuffer (GL_PIXEL_PACK_BUFFER);
+    } else {
+	sLog.error ("Cannot map the frame stream's pixel buffer, GL error ", glGetError ());
     }
 
+    glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
+    this->m_frameReadBack = false;
     this->m_frameWritten = 0;
+    return true;
 }
 
 bool HeadlessOpenGLDriver::flushFrame (const int timeoutMs) {
@@ -386,6 +416,18 @@ void HeadlessOpenGLDriver::dispatchEventQueue () {
     const auto startTime = std::chrono::steady_clock::now ();
     // everything since the last frame was done: the main loop's own work and any wait for the reader
     const double waited = std::chrono::duration<double> (startTime - this->m_frameDone).count ();
+    double readback = 0.0;
+    double write = 0.0;
+
+    // the frame read back last pass has had the whole pause to reach the pixel buffer, so
+    // collecting it now rarely waits on the GPU
+    if (this->m_streamFd >= 0 && this->collectFrame ()) {
+	readback = secondsSince (startTime);
+	this->flushFrame (0);
+	write = secondsSince (startTime) - readback;
+    }
+
+    const auto drawStart = std::chrono::steady_clock::now ();
 
     if (this->m_timing) {
 	glBeginQuery (GL_TIME_ELAPSED, this->m_timerQueries[this->m_frameCounter % 2]);
@@ -402,23 +444,20 @@ void HeadlessOpenGLDriver::dispatchEventQueue () {
 	glEndQuery (GL_TIME_ELAPSED);
     }
 
-    const double drawn = secondsSince (startTime);
-
     if (this->m_streamFd >= 0) {
-	this->captureFrame ();
-    } else {
-	// nothing presents the frame, so wait for it here to keep the frame pacing honest
-	glFinish ();
+	this->readBackFrame ();
     }
 
-    const double captured = secondsSince (startTime);
+    const double drawn = secondsSince (drawStart);
 
-    if (this->m_streamFd >= 0) {
-	this->flushFrame (0);
+    if (this->m_streamFd < 0) {
+	// nothing presents the frame, so wait for it here to keep the frame pacing honest
+	glFinish ();
+	readback = secondsSince (drawStart) - drawn;
     }
 
     if (this->m_timing) {
-	this->logFrameTiming (waited, drawn, captured - drawn, secondsSince (startTime) - captured);
+	this->logFrameTiming (waited, drawn, readback, write);
     }
 
     this->m_frameCounter++;
