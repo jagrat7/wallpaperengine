@@ -138,6 +138,18 @@ void CFBO::ensureDepthTextureAttachment () const {
     glBindTexture (GL_TEXTURE_2D, static_cast<GLuint> (prevTexture));
 }
 
+void CFBO::swapContents (CFBO& other) noexcept {
+    std::swap (this->m_framebuffer, other.m_framebuffer);
+    std::swap (this->m_depthbuffer, other.m_depthbuffer);
+    std::swap (this->m_depthTexture, other.m_depthTexture);
+    std::swap (this->m_texture, other.m_texture);
+    std::swap (this->m_resolution, other.m_resolution);
+    std::swap (this->m_scale, other.m_scale);
+    std::swap (this->m_format, other.m_format);
+    std::swap (this->m_flags, other.m_flags);
+    std::swap (this->m_frames, other.m_frames);
+}
+
 void CFBO::ensureDepthAttachment () const {
     if (this->m_depthbuffer != GL_NONE) {
 	return;

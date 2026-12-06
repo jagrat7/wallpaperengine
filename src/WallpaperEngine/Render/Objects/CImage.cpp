@@ -694,14 +694,16 @@ void CImage::setup () {
 
 	    const size_t passesBefore = this->m_passes.size ();
 	    const size_t virtualsBefore = this->m_virtualPassess.size ();
+	    const size_t swapsBefore = this->m_swapCommands.size ();
 
 	    try {
 
 		const auto fboProvider = std::make_shared<FBOProvider> (this);
+		std::map<std::string, std::shared_ptr<CFBO>> effectFBOs = {};
 
 		// create all the fbos for this effect
 		for (const auto& fbo : cur->effect->fbos) {
-		    fboProvider->create (
+		    effectFBOs[fbo->name] = fboProvider->create (
 			*fbo, this->m_texture->getFlags (), this->getScene ().clampToEffectCap (this->getSize ())
 		    );
 		}
@@ -730,8 +732,22 @@ void CImage::setup () {
 			    continue;
 			}
 
-			if ((*curEffect)->command != Command_Copy) {
-			    sLog.error ("Only copy command is supported for pass without material");
+			if ((*curEffect)->command == Command_Swap) {
+			    // Wallpaper Engine swaps the two FBO slots every pass refers to (0x1401e8030, command 2),
+			    // so the next frame reads what this frame wrote; exchanging the FBOs' contents is the same
+			    const auto first = effectFBOs.find (*(*curEffect)->source);
+			    const auto second = effectFBOs.find (*(*curEffect)->target);
+
+			    if (first == effectFBOs.end () || second == effectFBOs.end ()) {
+				sLog.error (
+				    "Swap command needs two FBOs of this effect: ", *(*curEffect)->source, ", ",
+				    *(*curEffect)->target
+				);
+				continue;
+			    }
+
+			    this->m_swapCommands.push_back (SwapCommand {
+				.beforePass = this->m_passes.size (), .first = first->second, .second = second->second });
 			    continue;
 			}
 
@@ -777,6 +793,7 @@ void CImage::setup () {
 		}
 		this->m_passes.resize (passesBefore);
 		this->m_virtualPassess.resize (virtualsBefore);
+		this->m_swapCommands.resize (swapsBefore);
 		sLog.error ("Effect '", cur->name, "' failed to build - skipping it: ", e.what ());
 	    }
 	}
@@ -1052,15 +1069,24 @@ void CImage::render () {
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
 
-    auto cur = this->m_passes.begin ();
+    auto swap = this->m_swapCommands.begin ();
+    const auto runSwapsBefore = [&swap, this] (const size_t passIndex) {
+	for (; swap != this->m_swapCommands.end () && swap->beforePass == passIndex; ++swap) {
+	    swap->first->swapContents (*swap->second);
+	}
+    };
 
-    for (const auto end = this->m_passes.end (); cur != end; ++cur) {
-	if (std::next (cur) == end && imgVisible) {
+    for (size_t index = 0; index < this->m_passes.size (); index++) {
+	runSwapsBefore (index);
+
+	if (index + 1 == this->m_passes.size () && imgVisible) {
 	    glColorMask (true, true, true, this->getScene ().isRenderingToComposition () ? GL_TRUE : GL_FALSE);
 	}
 
-	(*cur)->render ();
+	this->m_passes[index]->render ();
     }
+
+    runSwapsBefore (this->m_passes.size ());
 
 #if !NDEBUG
     glPopDebugGroup ();

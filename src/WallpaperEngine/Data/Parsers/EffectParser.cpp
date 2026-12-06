@@ -58,7 +58,11 @@ std::vector<EffectPassUniquePtr> EffectParser::parseEffectPasses (const JSON& it
 
     for (const auto& cur : it) {
 	const auto binds = cur.optional ("bind");
-	const auto command = cur.optional ("command");
+	const auto commandName = cur.optional<std::string> ("command");
+	// Wallpaper Engine only knows "copy" and "swap" (0x1401e3240); anything else is no command
+	const auto command = commandName == "copy" ? std::optional (Command_Copy)
+	    : commandName == "swap"                 ? std::optional (Command_Swap)
+						    : std::optional<PassCommandType> {};
 	const auto material = cur.optional ("material");
 
 	// TODO: CAN TARGET BE SET IF MATERIAL IS SET?
@@ -68,8 +72,7 @@ std::vector<EffectPassUniquePtr> EffectParser::parseEffectPasses (const JSON& it
 		.material = material.has_value () ? MaterialParser::load (project, *material)
 						  : std::optional<MaterialUniquePtr> {},
 		.binds = binds.has_value () ? parseBinds (binds.value ()) : std::map<int, std::string> {},
-		.command = command.has_value () ? (command.value () == "copy" ? Command_Copy : Command_Swap)
-						: std::optional<PassCommandType> {},
+		.command = command,
 		.source = command.has_value ()
 		    ? cur.require<std::string> ("source", "Effect command must have a source")
 		    : cur.optional<std::string> ("source"),

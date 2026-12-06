@@ -157,6 +157,13 @@ private:
     std::vector<Effects::CPass*> m_passes = {};
     std::shared_ptr<const CFBO> m_compositionFBO = nullptr;
     std::vector<MaterialPassUniquePtr> m_virtualPassess = {};
+    /** A `swap` command pass: exchanges two effect FBOs once the first `beforePass` passes have rendered */
+    struct SwapCommand {
+	size_t beforePass;
+	std::shared_ptr<CFBO> first;
+	std::shared_ptr<CFBO> second;
+    };
+    std::vector<SwapCommand> m_swapCommands = {};
 
     glm::vec4 m_pos = {};
     glm::vec3 m_sceneCenter = {};
