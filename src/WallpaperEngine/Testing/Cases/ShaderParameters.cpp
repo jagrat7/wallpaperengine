@@ -277,8 +277,9 @@ TEST_CASE ("names GLSL reserves but HLSL accepts are renamed", "[shaders]") {
     CHECK (translation.fragment.find ("_lwe_output") != std::string::npos);
 }
 
-// The pass finds uniforms and attributes by name, so a reserved word declared as one is left alone
-TEST_CASE ("reserved words declared as uniforms keep their name", "[shaders]") {
+// The pass finds uniforms and attributes by name, so a reserved word declared as one is not renamed. GLSL still
+// rejects such a declaration; no built-in or Workshop shader has one, so only locals like Blend's `input` are renamed
+TEST_CASE ("reserved words declared as uniforms are not renamed, locals are", "[shaders]") {
     const ShaderFolder folder;
     folder.write (
 	"named.vert", "attribute vec3 a_Position;\nvoid main() {\n\tgl_Position = vec4(a_Position, 1.0);\n}\n"
