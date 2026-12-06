@@ -70,6 +70,20 @@ public:
 	WAYLAND_LAYER_OVERLAY = 3,
     };
 
+    struct PlaylistSettings {
+	uint32_t delayMinutes = 60;
+	std::string mode = "timer";
+	std::string order = "sequential";
+	bool updateOnPause = false;
+	bool videoSequence = false;
+    };
+
+    struct PlaylistDefinition {
+	std::string name;
+	std::vector<std::filesystem::path> items;
+	PlaylistSettings settings;
+    };
+
     struct SpanGroup {
 	std::vector<std::string> screens;
 	std::filesystem::path background;
@@ -104,6 +118,10 @@ public:
 	    std::map<std::string, WallpaperEngine::Render::WallpaperState::TextureUVsScaling> screenScalings;
 	    /** The clamping mode for different screens */
 	    std::map<std::string, TextureFlags> screenClamps;
+	    /** Playlists selected per screen */
+	    std::map<std::string, PlaylistDefinition> screenPlaylists;
+	    /** Playlist used in window mode */
+	    std::optional<PlaylistDefinition> defaultPlaylist;
 	    /** Span groups: multiple monitors sharing one stretched wallpaper */
 	    std::vector<SpanGroup> spanGroups;
 	} general;
@@ -220,6 +238,8 @@ public:
             .properties = {},
             .screenScalings = {},
             .screenClamps = {},
+            .screenPlaylists = {},
+            .defaultPlaylist = std::nullopt,
             .spanGroups = {},
         },
         .render = {
@@ -298,5 +318,21 @@ private:
      * @return
      */
     static std::filesystem::path translateBackground (const std::string& bgIdOrPath);
+
+    void loadPlaylistsFromConfig ();
+    std::filesystem::path resolvePlaylistItemPath (const std::string& raw) const;
+    std::filesystem::path configFilePath () const;
+    std::optional<WallpaperEngine::Data::JSON::JSON> parseConfigJson (const std::filesystem::path& path) const;
+    PlaylistSettings parsePlaylistSettings (const WallpaperEngine::Data::JSON::JSON& playlistJson) const;
+    std::vector<std::filesystem::path>
+    collectPlaylistItems (const WallpaperEngine::Data::JSON::JSON& playlistJson, const std::string& name) const;
+    std::optional<PlaylistDefinition> buildPlaylistDefinition (
+	const WallpaperEngine::Data::JSON::JSON& playlistJson, const std::string& fallbackName
+    ) const;
+    void registerPlaylist (PlaylistDefinition&& definition);
+    [[nodiscard]] const PlaylistDefinition& getPlaylistFromConfig (const std::string& name);
+
+    std::map<std::string, PlaylistDefinition> m_configPlaylists;
+    bool m_loadedConfigPlaylists = false;
 };
 } // namespace WallpaperEngine::Application

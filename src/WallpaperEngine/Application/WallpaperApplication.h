@@ -3,6 +3,9 @@
 
 #include <chrono>
 
+#include <random>
+#include <set>
+
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/BootGuard.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
@@ -258,7 +261,24 @@ private:
      */
     void takeScreenshot (const std::filesystem::path& filename) const;
 
+    /** A --playlist rotation from Wallpaper Engine's config.json, one per screen (or the window) */
+    struct ActivePlaylist {
+	ApplicationContext::PlaylistDefinition definition;
+	std::vector<std::size_t> order;
+	std::size_t orderIndex = 0;
+	std::chrono::steady_clock::time_point nextSwitch;
+	std::chrono::steady_clock::time_point lastUpdate;
+	std::set<std::size_t> failedIndices;
+    };
+
+    void initializePlaylists ();
+    void updatePlaylists ();
+    void advancePlaylist (
+	const std::string& screen, ActivePlaylist& playlist, const std::chrono::steady_clock::time_point& now
+    );
+    bool selectNextCandidate (ActivePlaylist& playlist, std::size_t& outOrderIndex);
     bool preflightWallpaper (const std::string& path);
+    std::vector<std::size_t> buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition);
     void ensureBrowserForProject (const Project& project);
     void ensureAudioForProject (const Project& project);
     void buildWallpapers ();
@@ -276,6 +296,8 @@ private:
     Api::ShowRecord m_current {};
     /** The fit window of the wallpaper on screen, from the show's fit arg or set-fit */
     Api::Fit m_fit {};
+    /** The --playlist rotations running, keyed by screen ("default" for the window) */
+    std::map<std::string, ActivePlaylist> m_activePlaylists {};
 
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Detectors::AudioPlayingDetector> m_audioDetector = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::AudioContext> m_audioContext = nullptr;
@@ -319,6 +341,7 @@ private:
     /** filled by setupBrowser; the scheme universe CEF gets registered with */
     std::vector<WebLibraryEntry> m_webLibrary {};
     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
+    std::mt19937 m_playlistRng { std::random_device {}() };
     bool m_isPaused = false;
     bool m_screenShotTaken = false;
     std::atomic<bool> m_reloadPropertiesRequested { false };

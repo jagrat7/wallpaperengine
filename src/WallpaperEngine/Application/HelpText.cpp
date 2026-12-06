@@ -8,9 +8,9 @@ const char* engineHelpText () {
   --version                             Prints the engine's version and exits.
   -w, --window <XxYxWxH>                Runs the wallpaper in a window at this position and size
                                         instead of on the desktop.
-  --screen, -r, --screen-root <screen>  Puts a wallpaper on this screen; the --wallpaper, --scaling
-                                        and --edge that follow apply to it, and each screen can be
-                                        named only once.
+  --screen, -r, --screen-root <screen>  Puts a wallpaper on this screen; the --wallpaper,
+                                        --steamplaylist, --scaling and --edge that follow apply to
+                                        it, and each screen can be named only once.
   --span, --screen-span <screen,screen,...>
                                         Stretches one wallpaper across these screens as a single
                                         picture; the --wallpaper, --scaling and --edge that follow
@@ -19,6 +19,11 @@ const char* engineHelpText () {
   --wallpaper, -b, --bg <id or folder>  The wallpaper for the screen or span group named just before
                                         it; every --wallpaper also becomes the default wallpaper for
                                         screens and windows that have none.
+  --steamplaylist, --playlist <name>    Plays a playlist saved in Wallpaper Engine's own
+                                        config.json: after --screen it rotates on that screen, and
+                                        with no screen before it, it rotates only in window mode (on
+                                        the desktop its first item just becomes the default
+                                        wallpaper).
   --scaling <stretch|fit|fill|default>  How the wallpaper is fitted to its screen or window; given
                                         before any screen, it becomes the starting value for every
                                         screen named after it. Default default.
@@ -153,8 +158,8 @@ const char* engineHelpText () {
                                         more.
   --help-debug                          Prints the unsupported debugging switches and exits.
 
-The screen options (--wallpaper, --scaling, --edge) apply to the screen or window named
-just before them. --help-debug lists the unsupported debugging switches.
+The screen options (--wallpaper, --scaling, --edge, --steamplaylist) apply to the screen
+or window named just before them. --help-debug lists the unsupported debugging switches.
 )";
 }
 } // namespace WallpaperEngine::Application
