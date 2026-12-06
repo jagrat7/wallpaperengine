@@ -1200,8 +1200,20 @@ void CPass::setupTextureUniforms () {
 	}
     }
 
+    // the editor writes the layer's own composite into a slot that a bind fills anyway; that name only exists
+    // when other layers read the composite, so skip it instead of failing the lookup (the bind still wins)
+    const std::string ownComposite = "_rt_imageLayerComposite_" + std::to_string (this->m_renderable.getId ()) + "_";
+    const auto isBoundOwnComposite = [this, &ownComposite] (const int index, const std::string& textureName) {
+	return textureName.rfind (ownComposite, 0) == 0 && this->m_binds.contains (index)
+	    && this->m_fboProvider->find (textureName) == nullptr;
+    };
+
     // override any texture
     for (const auto& [index, textureName] : this->m_override.textures) {
+	if (isBoundOwnComposite (index, textureName)) {
+	    continue;
+	}
+
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
@@ -1220,6 +1232,10 @@ void CPass::setupTextureUniforms () {
     }
 
     for (const auto& [index, textureName] : this->m_override.usertextures) {
+	if (isBoundOwnComposite (index, textureName)) {
+	    continue;
+	}
+
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)

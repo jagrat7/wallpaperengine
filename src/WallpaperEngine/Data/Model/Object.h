@@ -78,6 +78,8 @@ struct ImageEffect {
     std::string name;
     /** If this effect is visible or not */
     UserSettingUniquePtr visible;
+    /** The instance's own combos, which the effect's "conditions" test */
+    ComboMap combos;
     /** Pass overrides to apply to the effect's passes */
     std::vector<ImageEffectPassOverrideUniquePtr> passOverrides;
     /** The effect definition */

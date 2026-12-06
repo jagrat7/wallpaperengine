@@ -39,6 +39,9 @@ public:
     void update () const override;
     bool isReady () const override;
 
+    /** Exchanges everything but the name with another FBO, so passes that name either one now use the other */
+    void swapContents (CFBO& other) noexcept;
+
     void ensureDepthAttachment () const;
     void ensureDepthTextureAttachment () const;
     /** the sampleable depth texture id, GL_NONE unless ensureDepthTextureAttachment ran */

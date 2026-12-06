@@ -102,6 +102,8 @@ private:
     );
     void uploadGeometryBuffers (const glm::vec2& size);
     [[nodiscard]] bool shouldRenderFinalPass (bool isLastPass) const;
+    /** The binds of an effect pass that apply to this instance's combos */
+    const TextureMap& bindsFor (const EffectPass& pass, const ComboMap& combos);
     bool configurePassTarget (
 	Effects::CPass* pass, std::shared_ptr<const CFBO>& drawTo,
 	const std::shared_ptr<const TextureProvider>& asInput, std::shared_ptr<const TextureProvider>& effectInput,
@@ -157,6 +159,15 @@ private:
     std::vector<Effects::CPass*> m_passes = {};
     std::shared_ptr<const CFBO> m_compositionFBO = nullptr;
     std::vector<MaterialPassUniquePtr> m_virtualPassess = {};
+    /** A `swap` command pass: exchanges two effect FBOs once the first `beforePass` passes have rendered */
+    struct SwapCommand {
+	size_t beforePass;
+	std::shared_ptr<CFBO> first;
+	std::shared_ptr<CFBO> second;
+    };
+    std::vector<SwapCommand> m_swapCommands = {};
+    /** Copies of effect binds without the ones whose conditions failed; passes keep references to them */
+    std::vector<std::unique_ptr<TextureMap>> m_conditionalBinds = {};
 
     glm::vec4 m_pos = {};
     glm::vec3 m_sceneCenter = {};
