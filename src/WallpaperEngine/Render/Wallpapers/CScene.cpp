@@ -1534,26 +1534,9 @@ void CScene::updateMouse (const glm::ivec4& viewport) {
     this->m_pointerState = Objects::Effects::EngineUniforms::pointerState (down, this->m_pointerDown);
     this->m_pointerDown = down;
 
-    static const char* s_mousePin = getenv ("LWE_MOUSE_POS");
-    if (s_mousePin != nullptr) {
-	float fx = 0.5f, fy = 0.5f;
-	if (sscanf (s_mousePin, "%f,%f", &fx, &fy) == 2) {
-	    const glm::dvec2 synthetic = { viewport.x + static_cast<double> (fx) * viewport.z,
-					   viewport.y + static_cast<double> (fy) * viewport.w };
-	    this->m_mousePositionLast = this->m_mousePosition;
-	    const double mouseX = glm::clamp ((synthetic.x - viewport.x) / viewport.z, 0.0, 1.0);
-	    const double normalizedMouseY = glm::clamp ((synthetic.y - viewport.y) / viewport.w, 0.0, 1.0);
-	    const auto uvs = this->getState ().getTextureUVs ();
-	    this->m_mousePositionNormalized.x = uvs.ustart + mouseX * (uvs.uend - uvs.ustart);
-	    this->m_mousePositionNormalized.y = uvs.vstart + normalizedMouseY * (uvs.vend - uvs.vstart);
-	    const double mouseY = 1.0 - normalizedMouseY;
-	    this->m_mousePosition.x = this->m_mousePositionNormalized.x;
-	    this->m_mousePosition.y = uvs.vstart + mouseY * (uvs.vend - uvs.vstart);
-	    return;
-	}
-    }
-
-    const glm::dvec2 n = this->getContext ().getInputContext ().getMouseInput ().normalized ();
+    // LWE_MOUSE_POS pins the pointer for off-screen tests, as a driver would report it: y down
+    static const std::optional<glm::dvec2> s_mousePin = parseMousePin (getenv ("LWE_MOUSE_POS"));
+    const glm::dvec2 n = s_mousePin.value_or (this->getContext ().getInputContext ().getMouseInput ().normalized ());
 
     // rollover the position to the last
     this->m_mousePositionLast = this->m_mousePosition;
@@ -1591,6 +1574,18 @@ glm::ivec2 WallpaperEngine::Render::Wallpapers::parseOutputSize (const char* tex
 	return { 0, 0 };
     }
     return { w, h };
+}
+
+std::optional<glm::dvec2> WallpaperEngine::Render::Wallpapers::parseMousePin (const char* text) {
+    if (text == nullptr) {
+	return std::nullopt;
+    }
+    double x = 0.0, y = 0.0;
+    int end = 0;
+    if (sscanf (text, "%lf,%lf%n", &x, &y, &end) != 2 || static_cast<size_t> (end) != strlen (text)) {
+	return std::nullopt;
+    }
+    return glm::clamp (glm::dvec2 (x, y), 0.0, 1.0);
 }
 
 glm::ivec2 WallpaperEngine::Render::Wallpapers::parseClickFrames (const char* text) {

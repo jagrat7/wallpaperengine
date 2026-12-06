@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,6 +21,10 @@ using namespace WallpaperEngine::Data::Model;
 
 // "WxH" to a size, {0,0} for anything else; the LWE_CLAMPOUTPUT test override reads through it
 [[nodiscard]] glm::ivec2 parseOutputSize (const char* text);
+
+// "x,y" in [0, 1] of the viewport, y down like a mouse driver's normalized (), to the pointer
+// LWE_MOUSE_POS pins; nothing for anything else
+[[nodiscard]] std::optional<glm::dvec2> parseMousePin (const char* text);
 
 // "N" or "A-B" to the frames, counted from 1, that LWE_MOUSE_CLICK holds the left button down;
 // {0,0} for anything else
