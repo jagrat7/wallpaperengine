@@ -101,6 +101,10 @@ TEST_CASE ("Effect FBO fit caps the longer side and keeps the aspect ratio") {
     // smaller layers are not enlarged
     CHECK (FBOProvider::resolveSize (fit, { 300.0f, 200.0f }) == glm::vec2 (300.0f, 200.0f));
     CHECK (FBOProvider::resolveSize (*parsed->fbos[1], { 1920.0f, 1080.0f }) == glm::vec2 (1920.0f, 1080.0f));
+    // thin and empty layers still get a drawable target instead of a zero or NaN size
+    CHECK (FBOProvider::resolveSize (fit, { 1920.0f, 2.0f }) == glm::vec2 (512.0f, 1.0f));
+    CHECK (FBOProvider::resolveSize (fit, { 0.0f, 0.0f }) == glm::vec2 (1.0f, 1.0f));
+    CHECK (FBOProvider::resolveSize (*parsed->fbos[1], { 0.0f, 0.0f }) == glm::vec2 (1.0f, 1.0f));
 }
 
 TEST_CASE ("Effect FBO scale divides the layer size and fixed sizes win") {

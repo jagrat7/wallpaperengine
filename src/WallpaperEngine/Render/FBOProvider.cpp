@@ -1,7 +1,9 @@
 #include "FBOProvider.h"
 
 #include "WallpaperEngine/Logging/Log.h"
+#include <algorithm>
 #include <cmath>
+#include <glm/common.hpp>
 #include <cstdlib>
 
 using namespace WallpaperEngine::Render;
@@ -92,8 +94,8 @@ glm::vec2 FBOProvider::resolveSize (const FBO& base, const glm::vec2 layerSize) 
     glm::vec2 size = layerSize;
 
     if (base.fit.has_value ()) {
-	const auto width = static_cast<float> (static_cast<uint32_t> (layerSize.x));
-	const auto height = static_cast<float> (static_cast<uint32_t> (layerSize.y));
+	const auto width = std::trunc (std::max (layerSize.x, 1.0f));
+	const auto height = std::trunc (std::max (layerSize.y, 1.0f));
 	const auto fit = static_cast<float> (*base.fit);
 
 	if (width < height) {
@@ -105,7 +107,8 @@ glm::vec2 FBOProvider::resolveSize (const FBO& base, const glm::vec2 layerSize) 
 	}
     }
 
-    return size / base.scale;
+    // a thin or empty layer still gets a 1px target, as GL can't attach a zero-sized texture
+    return glm::max (size / base.scale, glm::vec2 (1.0f));
 }
 
 std::shared_ptr<CFBO>
