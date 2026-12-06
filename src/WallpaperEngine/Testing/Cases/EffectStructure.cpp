@@ -10,6 +10,9 @@
 using WallpaperEngine::Data::JSON::JSON;
 using WallpaperEngine::Data::Model::Command_Copy;
 using WallpaperEngine::Data::Model::Command_Swap;
+using WallpaperEngine::Data::Model::ComboMap;
+using WallpaperEngine::Data::Model::conditionsMet;
+using WallpaperEngine::Data::Model::EffectCondition;
 using WallpaperEngine::Data::Model::Project;
 using WallpaperEngine::Data::Parsers::EffectParser;
 using WallpaperEngine::Render::FBOProvider;
@@ -110,4 +113,78 @@ TEST_CASE ("Effect FBO scale divides the layer size and fixed sizes win") {
     REQUIRE (parsed->fbos.size () == 2);
     CHECK (FBOProvider::resolveSize (*parsed->fbos[0], { 1920.0f, 1080.0f }) == glm::vec2 (960.0f, 540.0f));
     CHECK (FBOProvider::resolveSize (*parsed->fbos[1], { 1920.0f, 1080.0f }) == glm::vec2 (256.0f, 128.0f));
+}
+
+TEST_CASE ("Effect conditions on passes, binds and FBOs are parsed") {
+    const JSON effect = {
+	{ "passes",
+	  {
+	      { { "command", "copy" },
+		{ "source", "_rt_A" },
+		{ "target", "_rt_B" },
+		{ "conditions", { { { "LIGHTING", 1 } } } },
+		{ "bind",
+		  {
+		      { { "name", "previous" }, { "index", 0 } },
+		      { { "name", "_rt_A" }, { "index", 2 }, { "conditions", { { { "RENDERING", 3 } } } } },
+		  } } },
+	  } },
+	{ "fbos",
+	  {
+	      { { "name", "_rt_A" },
+		{ "conditions", { { { "QUALITY", { { "value", 2 }, { "op", "ge" } } } }, { { "LIGHTING", 1 } } } } },
+	  } },
+    };
+
+    const auto parsed = EffectParser::parse (effect, emptyProject ());
+
+    REQUIRE (parsed->passes.size () == 1);
+    const auto& pass = *parsed->passes[0];
+    REQUIRE (pass.conditions.size () == 1);
+    CHECK (pass.conditions[0].combo == "LIGHTING");
+    CHECK (pass.conditions[0].value == 1);
+    CHECK (pass.conditions[0].comparison == EffectCondition::Equal);
+    CHECK (pass.binds.size () == 2);
+    REQUIRE (pass.bindConditions.size () == 1);
+    CHECK (pass.bindConditions.at (2).at (0).combo == "RENDERING");
+
+    REQUIRE (parsed->fbos.size () == 1);
+    const auto& fbo = *parsed->fbos[0];
+    REQUIRE (fbo.conditions.size () == 2);
+    CHECK (fbo.conditions[0].combo == "QUALITY");
+    CHECK (fbo.conditions[0].value == 2);
+    CHECK (fbo.conditions[0].comparison == EffectCondition::GreaterEqual);
+}
+
+TEST_CASE ("Effect conditions hold only when every combo test passes") {
+    const std::vector<EffectCondition> lighting = { { .combo = "LIGHTING", .value = 1, .comparison = EffectCondition::Equal } };
+
+    CHECK (conditionsMet ({}, {}));
+    CHECK (conditionsMet (lighting, ComboMap { { "LIGHTING", 1 } }));
+    CHECK_FALSE (conditionsMet (lighting, ComboMap { { "LIGHTING", 0 } }));
+    // a combo the instance doesn't set reads as 0
+    CHECK_FALSE (conditionsMet (lighting, ComboMap {}));
+    CHECK (conditionsMet ({ { .combo = "RENDERING", .value = 0, .comparison = EffectCondition::Equal } }, {}));
+
+    const std::vector<EffectCondition> both = {
+	{ .combo = "LIGHTING", .value = 1, .comparison = EffectCondition::Equal },
+	{ .combo = "RENDERING", .value = 2, .comparison = EffectCondition::Greater },
+    };
+    CHECK (conditionsMet (both, ComboMap { { "LIGHTING", 1 }, { "RENDERING", 3 } }));
+    CHECK_FALSE (conditionsMet (both, ComboMap { { "LIGHTING", 1 }, { "RENDERING", 2 } }));
+}
+
+TEST_CASE ("Effect condition operators compare the combo against the value") {
+    const auto test = [] (const EffectCondition::Comparison comparison, const int combo) {
+	return conditionsMet ({ { .combo = "Q", .value = 2, .comparison = comparison } }, ComboMap { { "Q", combo } });
+    };
+
+    CHECK (test (EffectCondition::Greater, 3));
+    CHECK_FALSE (test (EffectCondition::Greater, 2));
+    CHECK (test (EffectCondition::GreaterEqual, 2));
+    CHECK_FALSE (test (EffectCondition::GreaterEqual, 1));
+    CHECK (test (EffectCondition::Less, 1));
+    CHECK_FALSE (test (EffectCondition::Less, 2));
+    CHECK (test (EffectCondition::LessEqual, 2));
+    CHECK_FALSE (test (EffectCondition::LessEqual, 3));
 }

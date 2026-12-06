@@ -79,6 +79,8 @@ std::vector<EffectPassUniquePtr> EffectParser::parseEffectPasses (const JSON& it
 		.target = command.has_value ()
 		    ? cur.require<std::string> ("target", "Effect command must have a target")
 		    : cur.optional<std::string> ("target"),
+		.conditions = parseConditions (cur.optional ("conditions").value_or (JSON {})),
+		.bindConditions = binds.has_value () ? parseBindConditions (*binds) : std::map<int, EffectConditions> {},
 	    })
 	);
     }
@@ -98,6 +100,68 @@ std::map<int, std::string> EffectParser::parseBinds (const JSON& it) {
 	    cur.require ("index", "Texture binds must have an index"),
 	    cur.require ("name", "Texture bind must name the FBO that should be used")
 	);
+    }
+
+    return result;
+}
+
+std::map<int, EffectConditions> EffectParser::parseBindConditions (const JSON& it) {
+    std::map<int, EffectConditions> result = {};
+
+    if (!it.is_array ()) {
+	return result;
+    }
+
+    for (const auto& cur : it) {
+	const auto conditions = cur.optional ("conditions");
+
+	if (conditions.has_value ()) {
+	    result.emplace (cur.require ("index", "Texture binds must have an index"), parseConditions (*conditions));
+	}
+    }
+
+    return result;
+}
+
+EffectConditions EffectParser::parseConditions (const JSON& it) {
+    EffectConditions result = {};
+
+    // Wallpaper Engine (0x1401e2480) reads an array of objects; each member names a combo and holds either the
+    // value it must equal or { "value": n, "op": "gt" | "ge" | "lt" | "le" }, any other op meaning equal
+    if (!it.is_array ()) {
+	return result;
+    }
+
+    for (const auto& object : it) {
+	if (!object.is_object ()) {
+	    continue;
+	}
+
+	for (const auto& [combo, test] : object.items ()) {
+	    if (test.is_number ()) {
+		result.push_back ({ .combo = combo, .value = test.get<int> (), .comparison = EffectCondition::Equal });
+		continue;
+	    }
+
+	    // other kinds of values are not tested, so they always hold
+	    if (!test.is_object ()) {
+		continue;
+	    }
+
+	    const auto value = test.find ("value");
+	    const auto op = test.find ("op");
+	    const std::string comparison = op != test.end () && op->is_string () ? op->get<std::string> () : "";
+
+	    result.push_back ({
+		.combo = combo,
+		.value = value != test.end () && value->is_number () ? value->get<int> () : 0,
+		.comparison = comparison == "gt" ? EffectCondition::Greater
+		    : comparison == "ge"         ? EffectCondition::GreaterEqual
+		    : comparison == "lt"         ? EffectCondition::Less
+		    : comparison == "le"         ? EffectCondition::LessEqual
+						 : EffectCondition::Equal,
+	    });
+	}
     }
 
     return result;
@@ -125,6 +189,7 @@ std::vector<FBOUniquePtr> EffectParser::parseFBOs (const JSON& it) {
 		.size = width > 0 && height > 0 ? std::optional (glm::uvec2 (width, height)) : std::nullopt,
 		.fit = fit > 0 && fit <= 4096 ? std::optional (fit) : std::nullopt,
 		.repeat = cur.optional<std::string> ("uvs", "") == "repeat",
+		.conditions = parseConditions (cur.optional ("conditions").value_or (JSON {})),
 	    })
 	);
     }

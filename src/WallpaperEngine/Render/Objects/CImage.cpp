@@ -695,14 +695,19 @@ void CImage::setup () {
 	    const size_t passesBefore = this->m_passes.size ();
 	    const size_t virtualsBefore = this->m_virtualPassess.size ();
 	    const size_t swapsBefore = this->m_swapCommands.size ();
+	    const size_t bindsBefore = this->m_conditionalBinds.size ();
 
 	    try {
 
 		const auto fboProvider = std::make_shared<FBOProvider> (this);
 		std::map<std::string, std::shared_ptr<CFBO>> effectFBOs = {};
 
-		// create all the fbos for this effect
+		// create all the fbos for this effect, skipping the ones for disabled options (0x1401e3240)
 		for (const auto& fbo : cur->effect->fbos) {
+		    if (!conditionsMet (fbo->conditions, cur->combos)) {
+			continue;
+		    }
+
 		    effectFBOs[fbo->name] = fboProvider->create (
 			*fbo, this->m_texture->getFlags (), this->getScene ().clampToEffectCap (this->getSize ()),
 			this->getScene ().isHdrBloom ()
@@ -717,6 +722,14 @@ void CImage::setup () {
 		auto endOverride = cur->passOverrides.end ();
 
 		for (; curEffect != endEffect; ++curEffect) {
+		    // a pass for a disabled option doesn't run, but still has its entry in the instance's passes
+		    if (!conditionsMet ((*curEffect)->conditions, cur->combos)) {
+			if ((*curEffect)->material.has_value () && curOverride != endOverride) {
+			    ++curOverride;
+			}
+			continue;
+		    }
+
 		    if (!(*curEffect)->material.has_value ()) {
 			if (!(*curEffect)->command.has_value ()) {
 			    sLog.error ("Pass without material and command not supported");
@@ -777,9 +790,9 @@ void CImage::setup () {
 				? *(*curEffect)->target
 				: std::optional<std::reference_wrapper<std::string>> (std::nullopt);
 
-			    this->m_passes.push_back (
-				new CPass (*this, fboProvider, *pass, override, (*curEffect)->binds, target)
-			    );
+			    this->m_passes.push_back (new CPass (
+				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target
+			    ));
 			}
 
 			if (curOverride != endOverride) {
@@ -795,6 +808,7 @@ void CImage::setup () {
 		this->m_passes.resize (passesBefore);
 		this->m_virtualPassess.resize (virtualsBefore);
 		this->m_swapCommands.resize (swapsBefore);
+		this->m_conditionalBinds.resize (bindsBefore);
 		sLog.error ("Effect '", cur->name, "' failed to build - skipping it: ", e.what ());
 	    }
 	}
@@ -865,6 +879,23 @@ void CImage::setup () {
 
     this->setupPasses ();
     this->m_initialized = true;
+}
+
+const TextureMap& CImage::bindsFor (const EffectPass& pass, const ComboMap& combos) {
+    if (pass.bindConditions.empty ()) {
+	return pass.binds;
+    }
+
+    // binds whose conditions fail are left out, like Wallpaper Engine does when it loads the effect (0x1401e3240)
+    auto binds = std::make_unique<TextureMap> (pass.binds);
+
+    for (const auto& [index, conditions] : pass.bindConditions) {
+	if (!conditionsMet (conditions, combos)) {
+	    binds->erase (index);
+	}
+    }
+
+    return *this->m_conditionalBinds.emplace_back (std::move (binds));
 }
 
 void CImage::setupPasses () {
