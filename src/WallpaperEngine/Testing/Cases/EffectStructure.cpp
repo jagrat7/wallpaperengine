@@ -1,13 +1,17 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "WallpaperEngine/Data/Model/Effect.h"
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Data/Model/UserSetting.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/Data/Parsers/EffectParser.h"
+#include "WallpaperEngine/Data/Parsers/ShaderConstantParser.h"
 #include "WallpaperEngine/Render/FBOProvider.h"
 
 using WallpaperEngine::Data::JSON::JSON;
+using WallpaperEngine::Data::Model::AnimationMode;
 using WallpaperEngine::Data::Model::Command_Copy;
 using WallpaperEngine::Data::Model::Command_Swap;
 using WallpaperEngine::Data::Model::ComboMap;
@@ -15,6 +19,7 @@ using WallpaperEngine::Data::Model::conditionsMet;
 using WallpaperEngine::Data::Model::EffectCondition;
 using WallpaperEngine::Data::Model::Project;
 using WallpaperEngine::Data::Parsers::EffectParser;
+using WallpaperEngine::Data::Parsers::ShaderConstantParser;
 using WallpaperEngine::Render::FBOProvider;
 using namespace WallpaperEngine::Data::Assets;
 
@@ -187,4 +192,34 @@ TEST_CASE ("Effect condition operators compare the combo against the value") {
     CHECK_FALSE (test (EffectCondition::Less, 2));
     CHECK (test (EffectCondition::LessEqual, 2));
     CHECK_FALSE (test (EffectCondition::LessEqual, 3));
+}
+
+TEST_CASE ("Effect property keyframes keep their timeline") {
+    // Blend Gradient's test scene: multiply goes 1 -> 0 over 30 frames at 15 fps, mirrored
+    const auto keyframe = [] (const int frame, const int value) {
+	return JSON {
+	    { "frame", frame },
+	    { "value", value },
+	    { "back", { { "enabled", true }, { "x", -1 }, { "y", 0 } } },
+	    { "front", { { "enabled", true }, { "x", 1 }, { "y", 0 } } },
+	};
+    };
+    const JSON constants = {
+	{ "multiply",
+	  { { "value", 1 },
+	    { "animation",
+	      { { "c0", { keyframe (0, 1), keyframe (30, 0) } },
+		{ "options", { { "fps", 15 }, { "length", 30 }, { "mode", "mirror" } } } } } } },
+    };
+
+    const auto parsed = ShaderConstantParser::parse (constants, emptyProject ());
+
+    REQUIRE (parsed.contains ("multiply"));
+    const auto& animation = parsed.at ("multiply")->value->getAnimation ();
+    REQUIRE (animation.has_value ());
+    CHECK (animation->mode == AnimationMode::Mirror);
+    CHECK (animation->durationSeconds () == Catch::Approx (2.0));
+    CHECK (animation->evaluate (0.0).x == Catch::Approx (1.0f));
+    CHECK (animation->evaluate (1.0).x == Catch::Approx (0.5f).margin (0.01));
+    CHECK (animation->evaluate (2.0).x == Catch::Approx (0.0f).margin (0.001));
 }
