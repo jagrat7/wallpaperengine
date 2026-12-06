@@ -978,6 +978,21 @@ void CImage::setupPasses () {
 	pass->setModelViewProjectionMatrix (projection);
 	pass->setModelViewProjectionMatrixInverse (inverseProjection);
 	pass->setViewProjectionMatrix (projection);
+	// a pass drawing to an effect FBO places its vertices on the layer through the effect matrices; the pass
+	// drawing the layer already does through its own (0x1401e8030). A fullscreen layer's quad is the screen
+	if (drawTo != this->getScene ().getFBO () && !this->getImage ().model->fullscreen) {
+	    if (isFirstPass) {
+		pass->setEffectModelMatrices (
+		    &this->m_effectModelCopy, &this->m_effectModelViewProjectionCopy,
+		    &this->m_effectModelViewProjectionCopyInverse
+		);
+	    } else {
+		pass->setEffectModelMatrices (
+		    &this->m_effectModelPass, &this->m_effectModelViewProjectionPass,
+		    &this->m_effectModelViewProjectionPassInverse
+		);
+	    }
+	}
 
 	static const bool s_passDump = getenv ("LWE_IMGDUMP") != nullptr;
 	if (s_passDump) {
@@ -1474,6 +1489,18 @@ void CImage::updateScreenSpacePosition () {
 	this->m_modelViewProjectionCopy = this->m_modelViewProjectionScreen;
 	this->m_modelViewProjectionCopyInverse = this->m_modelViewProjectionScreenInverse;
     }
+
+    this->m_effectModelPass = Effects::EngineUniforms::effectQuadToScene (this->m_pos);
+    this->m_effectModelViewProjectionPass = mvp * this->m_effectModelPass;
+    this->m_effectModelViewProjectionPassInverse = glm::inverse (this->m_effectModelViewProjectionPass);
+    // a passthrough layer's first pass already draws scene-space vertices with the layer's matrix
+    this->m_effectModelCopy = this->getImage ().model->passthrough
+	? this->m_modelMatrix
+	: this->m_effectModelPass * this->m_modelViewProjectionCopy;
+    this->m_effectModelViewProjectionCopy = this->getImage ().model->passthrough
+	? this->m_modelViewProjectionCopy
+	: mvp * this->m_effectModelCopy;
+    this->m_effectModelViewProjectionCopyInverse = glm::inverse (this->m_effectModelViewProjectionCopy);
 
     static const bool s_mvpDump = getenv ("LWE_IMGDUMP") != nullptr;
     if (s_mvpDump) {

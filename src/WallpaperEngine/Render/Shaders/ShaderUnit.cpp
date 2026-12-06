@@ -89,9 +89,11 @@ constexpr std::array<std::string_view, 50> RESERVED_IDENTIFIERS = {
     "uimageCube",
 };
 
-bool containsWord (const std::string& source, const std::string_view word) {
-    const auto isNameChar = [] (const char c) { return std::isalnum (static_cast<unsigned char> (c)) || c == '_'; };
+bool isNameChar (const char c) { return std::isalnum (static_cast<unsigned char> (c)) || c == '_'; }
 
+bool isSpace (const char c) { return std::isspace (static_cast<unsigned char> (c)) != 0; }
+
+bool containsWord (const std::string& source, const std::string_view word) {
     for (size_t at = source.find (word); at != std::string::npos; at = source.find (word, at + 1)) {
 	const size_t end = at + word.size ();
 
@@ -103,11 +105,48 @@ bool containsWord (const std::string& source, const std::string_view word) {
     return false;
 }
 
-// The pass looks uniforms and attributes up by name, so a reserved word declared as one keeps its name
+// The pass looks uniforms and attributes up by name, so a reserved word declared as one keeps its name: whether the
+// source has `uniform|attribute <type> <word>` with word boundaries around the qualifier and the name
 bool declaresInterface (const std::string& source, const std::string_view word) {
-    const std::regex declaration ("\\b(uniform|attribute)\\s+\\w+\\s+" + std::string (word) + "\\b");
+    for (const std::string_view qualifier : { std::string_view ("uniform"), std::string_view ("attribute") }) {
+	for (size_t at = source.find (qualifier); at != std::string::npos; at = source.find (qualifier, at + 1)) {
+	    if (at > 0 && isNameChar (source[at - 1])) {
+		continue;
+	    }
 
-    return std::regex_search (source, declaration);
+	    size_t cursor = at + qualifier.size ();
+	    const size_t typeStart = cursor;
+	    while (cursor < source.size () && isSpace (source[cursor])) {
+		cursor++;
+	    }
+	    if (cursor == typeStart) {
+		continue;
+	    }
+
+	    const size_t nameStart = cursor;
+	    while (cursor < source.size () && isNameChar (source[cursor])) {
+		cursor++;
+	    }
+	    if (cursor == nameStart) {
+		continue;
+	    }
+
+	    const size_t typeEnd = cursor;
+	    while (cursor < source.size () && isSpace (source[cursor])) {
+		cursor++;
+	    }
+	    if (cursor == typeEnd) {
+		continue;
+	    }
+
+	    const size_t end = cursor + word.size ();
+	    if (source.compare (cursor, word.size (), word) == 0 && (end == source.size () || !isNameChar (source[end]))) {
+		return true;
+	    }
+	}
+    }
+
+    return false;
 }
 } // namespace
 
@@ -412,12 +451,14 @@ void ShaderUnit::preprocessIncludes () {
 	// keeps track of the start and end of ifdefs to look for the right
 	// place to put the includes in
 	std::stack<size_t> ifdefStack;
+	// set when the includes must go before an #if that opens the file, which has no line before it to follow
+	bool atFileStart = false;
 
 	// start looking for #if and #endif results and add to the stack so we find the start of the current chain of
 	// ifdefs and use that as point
 
 	// for this we'll use regex
-	const std::regex ifdef (R"((#if|#endif))");
+	static const std::regex ifdef (R"((#if|#endif))");
 	std::smatch match;
 	size_t current = 0;
 
@@ -449,7 +490,8 @@ void ShaderUnit::preprocessIncludes () {
 		// Move to BEFORE the #if so includes are available to all branches
 		// (e.g. genericropeparticle.vert has #if GS_ENABLED wrapping two main() functions).
 		size_t beforeIfdef = this->m_preprocessed.rfind ('\n', stackStart);
-		latest = (beforeIfdef != std::string::npos) ? beforeIfdef : 0;
+		atFileStart = beforeIfdef == std::string::npos;
+		latest = atFileStart ? 0 : beforeIfdef;
 	    }
 	}
 
@@ -457,8 +499,8 @@ void ShaderUnit::preprocessIncludes () {
 	// TODO: IS THIS GOOD ENOUGH? MAYBE WE SHOULD BE GETTING THE FIRST #IF BLOCK INSTEAD?
 	latest = std::min (latest, start);
 
-	// finally insert it there
-	this->m_preprocessed.insert (latest + 1, this->m_includes + '\n');
+	// finally insert it there, after the newline latest points at
+	this->m_preprocessed.insert (atFileStart ? 0 : latest + 1, this->m_includes + '\n');
 	includesAdded = true;
 	break;
     }
@@ -635,19 +677,35 @@ std::string ShaderUnit::applyLinkedVaryingCompatibility (std::string source) con
 	return source;
     }
 
-    std::regex fragmentVec4Varying (R"(\bvarying\s+vec4\s+([A-Za-z_][A-Za-z0-9_]*)\s*;)");
+    static const std::regex fragmentVec4Varying (R"(\bvarying\s+vec4\s+([A-Za-z_][A-Za-z0-9_]*)\s*;)");
+    static const std::regex vertexVec2Varying (R"(\bvarying\s+vec2\s+([A-Za-z_][A-Za-z0-9_]*)\s*;)");
+
+    // the vec2 varyings this unit declares: only those can need widening, so the per-name patterns below are built
+    // for a name only when it is one
+    std::set<std::string> vec2Varyings;
+    for (auto it = std::sregex_iterator (source.begin (), source.end (), vertexVec2Varying); it != std::sregex_iterator ();
+	 ++it) {
+	vec2Varyings.insert ((*it)[1].str ());
+    }
+
+    if (vec2Varyings.empty ()) {
+	return source;
+    }
+
     std::smatch varyingMatch;
-    std::string linked = this->m_link->m_preprocessed;
+    const std::string& linked = this->m_link->m_preprocessed;
     size_t linkedOffset = 0;
 
     while (std::regex_search (linked.cbegin () + linkedOffset, linked.cend (), varyingMatch, fragmentVec4Varying)) {
 	const std::string name = varyingMatch[1].str ();
 	linkedOffset += varyingMatch.position () + varyingMatch.length ();
 
-	const std::regex vertexVec2Decl ("\\bvarying\\s+vec2\\s+" + name + "\\s*;");
-	if (!std::regex_search (source, vertexVec2Decl)) {
+	// widened already, by an earlier declaration of the same name
+	if (vec2Varyings.erase (name) == 0) {
 	    continue;
 	}
+
+	const std::regex vertexVec2Decl ("\\bvarying\\s+vec2\\s+" + name + "\\s*;");
 
 	source = std::regex_replace (source, vertexVec2Decl, "varying vec4 " + name + ";");
 
@@ -688,10 +746,10 @@ std::string ShaderUnit::applyFragmentTexCoordCompatibility (std::string source) 
 	return source;
     }
 
-    const std::regex texCoordBeforeCast2 (R"(\bv_TexCoord\b(\s*[-+*/]\s*CAST2\s*\())");
-    const std::regex cast2BeforeTexCoord (R"((CAST2\s*\([^)]+\)\s*[-+*/]\s*)\bv_TexCoord\b)");
+    static const std::regex texCoordBeforeCast2 (R"(\bv_TexCoord\b(\s*[-+*/]\s*CAST2\s*\())");
+    static const std::regex cast2BeforeTexCoord (R"((CAST2\s*\([^)]+\)\s*[-+*/]\s*)\bv_TexCoord\b)");
 
-    const std::regex wideTexCoordDecl (R"(\bvarying\s+vec[34]\s+v_TexCoord\s*;)");
+    static const std::regex wideTexCoordDecl (R"(\bvarying\s+vec[34]\s+v_TexCoord\s*;)");
     if (!std::regex_search (source, wideTexCoordDecl)
 	|| (!std::regex_search (source, texCoordBeforeCast2) && !std::regex_search (source, cast2BeforeTexCoord))) {
 	return source;

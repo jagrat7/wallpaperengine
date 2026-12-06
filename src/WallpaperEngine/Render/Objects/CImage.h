@@ -147,6 +147,14 @@ private:
     glm::mat4 m_modelViewProjectionCopyInverse = {};
     glm::mat4 m_effectTextureProjection = glm::mat4 (1.0f);
     glm::mat4 m_effectTextureProjectionInverse = glm::mat4 (1.0f);
+    // g_EffectModelMatrix and g_EffectModelViewProjectionMatrix for passes that draw to an effect FBO: the first
+    // pass's image-local vertices (Copy) and the later passes' [-1,1] quad (Pass)
+    glm::mat4 m_effectModelCopy = glm::mat4 (1.0f);
+    glm::mat4 m_effectModelViewProjectionCopy = glm::mat4 (1.0f);
+    glm::mat4 m_effectModelViewProjectionCopyInverse = glm::mat4 (1.0f);
+    glm::mat4 m_effectModelPass = glm::mat4 (1.0f);
+    glm::mat4 m_effectModelViewProjectionPass = glm::mat4 (1.0f);
+    glm::mat4 m_effectModelViewProjectionPassInverse = glm::mat4 (1.0f);
 
     glm::mat4 m_modelMatrix = {};
     glm::mat4 m_viewProjectionMatrix = {};

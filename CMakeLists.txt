@@ -655,6 +655,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
         src/WallpaperEngine/Testing/Cases/TextureComponentFlags.cpp
+        src/WallpaperEngine/Testing/Cases/TextureFormats.cpp
         src/WallpaperEngine/Testing/Cases/TexcacheMeta.cpp
         src/WallpaperEngine/Testing/Cases/InstrumentRegistry.cpp
         src/WallpaperEngine/Testing/Cases/CommandSocket.cpp

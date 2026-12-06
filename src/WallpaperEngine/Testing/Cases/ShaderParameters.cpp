@@ -329,3 +329,37 @@ TEST_CASE ("an empty texture default is no default", "[shaders]") {
     REQUIRE (textures.contains (2));
     CHECK (textures.at (2) == "util/noise");
 }
+
+// Includes go before the #if block that holds the last declaration before main(), so every branch sees them. A
+// shader whose first line opens that block has nothing before it: the includes go at the very start, not inside the
+// directive.
+TEST_CASE ("includes before an #if on the first line keep the directive whole", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("lineone_common.h", "vec3 lineOneOffset(vec3 position) {\n\treturn position * 0.5;\n}\n");
+    folder.write (
+	"lineone.vert",
+	"#if MODE == 1\n"
+	"#include \"lineone_common.h\"\n"
+	"attribute vec3 a_Position;\n"
+	"void main() {\n"
+	"\tgl_Position = vec4(lineOneOffset(a_Position), 1.0);\n"
+	"}\n"
+	"#else\n"
+	"attribute vec3 a_Position;\n"
+	"void main() {\n"
+	"\tgl_Position = vec4(a_Position, 1.0);\n"
+	"}\n"
+	"#endif\n"
+    );
+    folder.write ("lineone.frag", "void main() {\n\tgl_FragColor = vec4(1.0);\n}\n");
+    const auto locator = folder.locator ();
+
+    for (const int mode : { 0, 1 }) {
+	Compiled shader (locator, "lineone", { { "MODE", mode } });
+	const std::string vertex = shader.shader.vertex ();
+	const size_t directive = vertex.find ("#if MODE == 1\n");
+
+	REQUIRE (directive != std::string::npos);
+	CHECK (vertex.find ("vec3 lineOneOffset") < directive);
+    }
+}

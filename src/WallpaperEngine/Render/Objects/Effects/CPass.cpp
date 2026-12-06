@@ -257,6 +257,9 @@ void CPass::setupRenderTexture () {
     if (texture0 != nullptr) {
 	this->m_texture0Resolution = *texture0->getResolution ();
     }
+    if (this->m_usesTextureTexels) {
+	this->refreshTextureTexels ();
+    }
 
     // used in animations when one of the frames is vertical instead of horizontal
     // rotation with translation = origin and end of the image to display
@@ -922,13 +925,26 @@ void CPass::setPreviousInput (std::shared_ptr<const TextureProvider> input) {
 
 void CPass::setModelViewProjectionMatrix (const glm::mat4* projection) {
     this->m_modelViewProjectionMatrix = projection;
+    this->m_effectModelViewProjectionMatrix = projection;
 }
 
 void CPass::setModelViewProjectionMatrixInverse (const glm::mat4* projection) {
     this->m_modelViewProjectionMatrixInverse = projection;
+    this->m_effectModelViewProjectionMatrixInverse = projection;
 }
 
-void CPass::setModelMatrix (const glm::mat4* model) { this->m_modelMatrix = model; }
+void CPass::setModelMatrix (const glm::mat4* model) {
+    this->m_modelMatrix = model;
+    this->m_effectModelMatrix = model;
+}
+
+void CPass::setEffectModelMatrices (
+    const glm::mat4* model, const glm::mat4* modelViewProjection, const glm::mat4* modelViewProjectionInverse
+) {
+    this->m_effectModelMatrix = model;
+    this->m_effectModelViewProjectionMatrix = modelViewProjection;
+    this->m_effectModelViewProjectionMatrixInverse = modelViewProjectionInverse;
+}
 
 void CPass::setEffectTextureProjectionMatrix (const glm::mat4* projection, const glm::mat4* inverse) {
     this->m_effectTextureProjectionMatrix = projection;
@@ -1375,6 +1391,7 @@ void CPass::setupTextureUniforms () {
 	this->addUniform (namestream.str (), texture->getResolution ());
 	if (textureIndex >= 0 && textureIndex < EngineUniforms::RESOLUTION_SLOTS) {
 	    resolved[textureIndex] = true;
+	    this->m_textureResolutions[textureIndex] = texture->getResolution ();
 	}
     }
 
@@ -1385,6 +1402,24 @@ void CPass::setupTextureUniforms () {
     }
 
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
+    this->m_textureResolutions[0] = &this->m_texture0Resolution;
+
+    this->m_usesTextureTexels = false;
+    for (int slot = 0; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
+	const std::string name = "g_Texture" + std::to_string (slot) + "Texel";
+	this->addUniform (name, &this->m_textureTexels[slot]);
+	this->m_usesTextureTexels = this->m_usesTextureTexels || this->m_uniforms.contains (name);
+    }
+    this->refreshTextureTexels ();
+}
+
+void CPass::refreshTextureTexels () {
+    for (int slot = 0; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
+	this->m_textureTexels[slot] = EngineUniforms::texel (
+	    this->m_textureResolutions[slot] != nullptr ? *this->m_textureResolutions[slot]
+							 : EngineUniforms::EMPTY_TEXTURE_RESOLUTION
+	);
+    }
 }
 
 void CPass::setupUniforms () {
@@ -1476,9 +1511,10 @@ void CPass::setupUniforms () {
     // add model-view-projection matrix
     this->addUniform ("g_ModelViewProjectionMatrixInverse", &this->m_modelViewProjectionMatrixInverse);
     this->addUniform ("g_ModelViewProjectionMatrix", &this->m_modelViewProjectionMatrix);
-    this->addUniform ("g_EffectModelViewProjectionMatrix", &this->m_modelViewProjectionMatrix);
+    this->addUniform ("g_EffectModelViewProjectionMatrix", &this->m_effectModelViewProjectionMatrix);
+    this->addUniform ("g_EffectModelViewProjectionMatrixInverse", &this->m_effectModelViewProjectionMatrixInverse);
     this->addUniform ("g_ModelMatrix", &this->m_modelMatrix);
-    this->addUniform ("g_EffectModelMatrix", &this->m_modelMatrix);
+    this->addUniform ("g_EffectModelMatrix", &this->m_effectModelMatrix);
     this->addUniform ("g_NormalModelMatrix", glm::identity<glm::mat3> ());
     this->addUniform ("g_ViewProjectionMatrix", &this->m_viewProjectionMatrix);
     this->addUniform (

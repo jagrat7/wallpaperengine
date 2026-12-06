@@ -10,6 +10,7 @@
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/FBOProvider.h"
+#include "EngineUniforms.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/Shaders/Shader.h"
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariable.h"
@@ -44,6 +45,14 @@ public:
     void setModelViewProjectionMatrixInverse (const glm::mat4* projection);
     void setModelMatrix (const glm::mat4* model);
     void setEffectTextureProjectionMatrix (const glm::mat4* projection, const glm::mat4* inverse);
+    /**
+     * g_EffectModelMatrix, g_EffectModelViewProjectionMatrix and its inverse for a pass that draws to an effect
+     * FBO instead of the scene. Set after the pass matrices: setting those makes the effect matrices follow them,
+     * which is what the last pass uses
+     */
+    void setEffectModelMatrices (
+	const glm::mat4* model, const glm::mat4* modelViewProjection, const glm::mat4* modelViewProjectionInverse
+    );
     void setViewProjectionMatrix (const glm::mat4* viewProjection);
     void setScreenViewProjectionMatrix (const glm::mat4* vp) { this->m_lweScreenVP = vp; }
     void setClassicLocalFrame (bool localFrame) { this->m_classicLocalFrame = localFrame; }
@@ -177,6 +186,8 @@ private:
     void setupShaderVariables ();
     void setupUniforms ();
     void setupTextureUniforms ();
+    /** Recomputes g_Texture<n>Texel from the slots' current resolutions */
+    void refreshTextureTexels ();
     void setupAttributes ();
     void addAttribute (const std::string& name, GLint type, GLint elements, const GLuint* value);
     void addUniform (ShaderVariable* value);
@@ -248,6 +259,9 @@ private:
     // renderables without a layer transform keep identity
     const glm::mat4* m_effectTextureProjectionMatrix = &IDENTITY_MATRIX;
     const glm::mat4* m_effectTextureProjectionMatrixInverse = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectModelMatrix = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectModelViewProjectionMatrix = &IDENTITY_MATRIX;
+    const glm::mat4* m_effectModelViewProjectionMatrixInverse = &IDENTITY_MATRIX;
 
     /**
      * Contains the final map of textures to be used
@@ -260,6 +274,10 @@ private:
     std::shared_ptr<const TextureProvider> m_input = nullptr;
     std::shared_ptr<const TextureProvider> m_previousInput = nullptr;
     glm::vec4 m_texture0Resolution = {};
+    // g_Texture<n>Texel follows g_Texture<n>Resolution, which a slot's texture can change while it plays
+    std::array<const glm::vec4*, EngineUniforms::RESOLUTION_SLOTS> m_textureResolutions = {};
+    std::array<glm::vec4, EngineUniforms::RESOLUTION_SLOTS> m_textureTexels = {};
+    bool m_usesTextureTexels = false;
     std::shared_ptr<const CFBO> m_resolvedDrawTo = nullptr;
     float m_frameTime = 0.0f;
     // LightingV1 staging block + whether this pass's program actually consumes it
