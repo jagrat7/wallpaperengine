@@ -1,4 +1,5 @@
 #include "CPass.h"
+#include "EngineUniforms.h"
 #include "WallpaperEngine/Logging/StatePaths.h"
 #include <algorithm>
 #include <cmath>
@@ -108,7 +109,7 @@ CPass::CPass (
     Helpers::ContextAware (renderable), m_renderable (renderable), m_fboProvider (std::move (fboProvider)),
     m_pass (pass), m_binds (binds.has_value () ? binds.value ().get () : DEFAULT_BINDS),
     m_override (override.has_value () ? override.value ().get () : DEFAULT_OVERRIDE), m_target (target),
-    m_blendingmode (pass.blending), m_vao (GL_NONE) {
+    m_effectPass (binds.has_value ()), m_blendingmode (pass.blending), m_vao (GL_NONE) {
     this->setupShaders ();
     glGenVertexArrays (1, &m_vao);
 }
@@ -666,7 +667,7 @@ void CPass::setupRenderableUniforms () const {
 	glUniform1f (this->g_BrightnessLocation, this->m_renderable.getBrightness ());
     }
 
-    if (this->g_UserAlphaLocation != -1) {
+    if (this->g_UserAlphaLocation != -1 && EngineUniforms::userAlphaFromLayer (this->m_effectPass)) {
 	glUniform1f (this->g_UserAlphaLocation, this->m_renderable.getUserAlpha ());
     }
 }

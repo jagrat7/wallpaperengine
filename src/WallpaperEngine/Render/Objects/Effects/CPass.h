@@ -231,6 +231,8 @@ private:
     const TextureMap& m_binds;
     const ImageEffectPassOverride& m_override;
     std::optional<std::reference_wrapper<std::string>> m_target;
+    /** built from an effect's pass rather than the layer's own material */
+    bool m_effectPass;
     std::map<int, std::shared_ptr<const CFBO>> m_fbos = {};
     std::map<std::string, int> m_combos = {};
     std::vector<std::unique_ptr<AttribEntry>> m_attribs = {};

@@ -520,6 +520,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CFBO.cpp
     src/WallpaperEngine/Render/Objects/Effects/CPass.h
     src/WallpaperEngine/Render/Objects/Effects/CPass.cpp
+    src/WallpaperEngine/Render/Objects/Effects/EngineUniforms.h
 
     src/WallpaperEngine/WebHelper/Protocol.cpp
     src/WallpaperEngine/WebHelper/Protocol.h
@@ -679,7 +680,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/WebLibraryScan.cpp
         src/WallpaperEngine/Testing/Cases/RenderOrder.cpp
         src/WallpaperEngine/Testing/Cases/ScriptTimers.cpp
-        src/WallpaperEngine/Testing/Cases/SceneWalks.cpp)
+        src/WallpaperEngine/Testing/Cases/SceneWalks.cpp
+        src/WallpaperEngine/Testing/Cases/EngineUniforms.cpp)
 endif()
 
 add_library(
