@@ -29,13 +29,14 @@ public:
 
     struct Clip {
 	/** Referenced by the scene object's animationlayers[].animation */
-	uint32_t id { 0 };
+	uint64_t id { 0 };
 	std::string name;
 	PlaybackMode mode { PlaybackMode::Loop };
 	float fps { 30.0f };
 	uint32_t frameCount { 0 };
 	/** [bone][record]; record count = frameCount+1, record 0 = rest pose */
 	std::vector<std::vector<Key>> channels;
+	std::vector<uint32_t> channelFlags;
     };
 
     struct ActiveLayer {
@@ -54,15 +55,14 @@ public:
     std::vector<Bone> bones;
     std::vector<Clip> clips;
 
-    [[nodiscard]] const Clip* findClip (uint32_t id) const;
+    [[nodiscard]] const Clip* findClip (uint64_t id) const;
     [[nodiscard]] bool hasAnimation () const { return !bones.empty () && !clips.empty (); }
 
     void evaluateSkinning (const std::vector<ActiveLayer>& layers, double time, std::vector<glm::mat4>& out) const;
 
     void skinPositions (const std::vector<glm::mat4>& skin, std::vector<glm::vec3>& out) const;
 
-    /** Parses a .mdl puppet. Mesh failure -> nullopt; skeleton/animation failures
-     *  degrade to a static mesh (silent-default policy). */
+    /** Parses supported skinned MDLV containers; malformed or unsupported records return nullopt. */
     static std::optional<PuppetModel> parse (const std::vector<char>& data, std::string& error);
 };
 
