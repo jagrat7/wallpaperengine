@@ -442,13 +442,13 @@ TEST_CASE ("a running engine with another version gets the restart line", "[lwe]
     CHECK_FALSE (LweCommand::versionMismatch (status, "1.2.0").has_value ());
     CHECK (
 	LweCommand::versionMismatch (status, "1.3.0").value_or ("")
-	== "The running engine is 1.2.0 but 1.3.0 is installed; run lwe service restart."
+	== "The running engine is 1.2.0 but 1.3.0 is installed; restart the engine."
     );
 
     status.erase ("version");
     CHECK (
 	LweCommand::versionMismatch (status, "1.2.0").value_or ("")
-	== "The running engine is older than 1.1.0 but 1.2.0 is installed; run lwe service restart."
+	== "The running engine is older than 1.1.0 but 1.2.0 is installed; restart the engine."
     );
 }
 
@@ -533,7 +533,7 @@ TEST_CASE ("lwe status against an engine of another version warns and still prin
     CHECK (finished.out == liveText ("1.1.0"));
     CHECK (
 	finished.err
-	== "The running engine is 1.1.0 but " + std::string (LWE_VERSION) + " is installed; run lwe service restart.\n"
+	== "The running engine is 1.1.0 but " + std::string (LWE_VERSION) + " is installed; restart the engine.\n"
     );
     CHECK (server.lines () == std::vector<std::string> { R"({"cmd":"status","id":1})" });
 }
@@ -549,7 +549,7 @@ TEST_CASE ("lwe off against an engine of another version refuses before sending 
     CHECK (finished.out.empty ());
     CHECK (
 	finished.err
-	== "The running engine is 1.1.0 but " + std::string (LWE_VERSION) + " is installed; run lwe service restart.\n"
+	== "The running engine is 1.1.0 but " + std::string (LWE_VERSION) + " is installed; restart the engine.\n"
     );
     CHECK (server.lines () == std::vector<std::string> { R"({"cmd":"status","id":1})" });
 }

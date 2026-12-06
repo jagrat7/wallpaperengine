@@ -288,7 +288,7 @@ std::optional<std::string> versionMismatch (const nlohmann::json& status, const 
     }
 
     return "The running engine is " + runningVersion (status) + " but " + installed
-	+ " is installed; run lwe service restart.";
+	+ " is installed; restart the engine.";
 }
 
 int run (const int argc, char* argv[]) {
