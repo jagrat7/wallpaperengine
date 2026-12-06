@@ -1454,8 +1454,14 @@ void CImage::updateScreenSpacePosition () {
 
     this->m_lweMPosFromWorld = glm::inverse (glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel);
 
-    this->m_effectTextureProjection = Effects::EngineUniforms::textureProjection (mvp, this->m_pos);
-    this->m_effectTextureProjectionInverse = glm::inverse (this->m_effectTextureProjection);
+    const float z = this->getImage ().perspective ? this->getImage ().origin->value->getVec3 ().z : 0.0f;
+    this->m_effectTextureProjection = Effects::EngineUniforms::textureProjection (mvp, this->m_pos, z);
+
+    // a layer scaled to zero on either axis has no inverse; keep the last one so simulations that feed their own
+    // buffers don't pick up NaN
+    if (this->m_pos.x != this->m_pos.z && this->m_pos.y != this->m_pos.w) {
+	this->m_effectTextureProjectionInverse = glm::inverse (this->m_effectTextureProjection);
+    }
 
     {
 	const float sx = (this->m_pos.z - this->m_pos.x) / std::max (this->m_size.x, 1.0f);

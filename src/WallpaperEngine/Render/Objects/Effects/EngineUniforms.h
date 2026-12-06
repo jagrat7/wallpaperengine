@@ -18,8 +18,9 @@ namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
  * @param screenMvp The matrix the layer's final pass draws its scene-space rectangle with
  * @param rect The layer's scene-space rectangle as CImage keeps it: x = left, z = right,
  *             w = the edge showing the image's top row, y = the edge showing its bottom row
+ * @param z The depth the quad is drawn at: the layer's origin z for a perspective layer, else 0
  */
-[[nodiscard]] glm::mat4 textureProjection (const glm::mat4& screenMvp, const glm::vec4& rect);
+[[nodiscard]] glm::mat4 textureProjection (const glm::mat4& screenMvp, const glm::vec4& rect, float z = 0.0f);
 
 /**
  * Wallpaper Engine never sets g_UserAlpha itself: the layer's alpha reaches its own material through
