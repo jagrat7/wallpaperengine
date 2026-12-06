@@ -792,7 +792,7 @@ void CImage::setup () {
 				: std::optional<std::reference_wrapper<std::string>> (std::nullopt);
 
 			    this->m_passes.push_back (new CPass (
-				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target
+				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target, true
 			    ));
 			}
 

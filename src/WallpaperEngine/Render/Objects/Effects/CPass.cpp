@@ -104,12 +104,12 @@ CPass::CPass (
     CRenderable& renderable, std::shared_ptr<const FBOProvider> fboProvider, const MaterialPass& pass,
     std::optional<std::reference_wrapper<const ImageEffectPassOverride>> override,
     std::optional<std::reference_wrapper<const TextureMap>> binds,
-    std::optional<std::reference_wrapper<std::string>> target
+    std::optional<std::reference_wrapper<std::string>> target, const bool effectPass
 ) :
     Helpers::ContextAware (renderable), m_renderable (renderable), m_fboProvider (std::move (fboProvider)),
     m_pass (pass), m_binds (binds.has_value () ? binds.value ().get () : DEFAULT_BINDS),
     m_override (override.has_value () ? override.value ().get () : DEFAULT_OVERRIDE), m_target (target),
-    m_effectPass (binds.has_value ()), m_blendingmode (pass.blending), m_vao (GL_NONE) {
+    m_effectPass (effectPass), m_blendingmode (pass.blending), m_vao (GL_NONE) {
     this->setupShaders ();
     glGenVertexArrays (1, &m_vao);
 }
@@ -1007,8 +1007,8 @@ void CPass::setupShaders () {
     this->m_combos.insert (this->m_pass.combos.begin (), this->m_pass.combos.end ());
 
     // the image's own material sets TEX0FORMAT, the texture's format, for the one- and two-channel formats
-    // RG88, R8, RG1616F and R16F (0x1401ce410)
-    if (texture0 != nullptr) {
+    // RG88, R8, RG1616F and R16F (0x1401ce410); an effect pass reads the layer's composite in slot 0 instead
+    if (texture0 != nullptr && !this->m_effectPass) {
 	const auto format = texture0->getFormat ();
 
 	if (format == TextureFormat_RG88 || format == TextureFormat_R8 || format == TextureFormat_RG1616f
@@ -1089,10 +1089,26 @@ void CPass::setupShaders () {
     for (const auto* unit : { &this->m_shader->getVertex (), &this->m_shader->getFragment () }) {
 	for (const int slot : unit->getFormatComboSlots ()) {
 	    const std::string textureName = slotTexture (slot);
+	    const auto bind = this->m_binds.find (slot);
+	    const std::string& fboName = bind != this->m_binds.end () ? bind->second : textureName;
 
-	    // a bound framebuffer is RGBA8888, which is format 0 like an unset combo
-	    if (this->m_binds.contains (slot) || textureName.empty () || textureName.find ("_rt_") == 0
-		|| textureName.find ("_alias_") == 0) {
+	    // a framebuffer gives its own format, as effect FBOs can be R8, RG88 or half float; "previous" is the
+	    // layer's RGBA composite, whose format no shader tests, so it stays unset like format 0
+	    if (bind != this->m_binds.end () || fboName.find ("_rt_") == 0 || fboName.find ("_alias_") == 0) {
+		if (fboName == "previous") {
+		    continue;
+		}
+
+		if (const auto fbo = this->m_fboProvider->find (fboName); fbo != nullptr) {
+		    this->m_combos.insert_or_assign (
+			"TEX" + std::to_string (slot) + "FORMAT", static_cast<int> (fbo->getFormat ())
+		    );
+		}
+
+		continue;
+	    }
+
+	    if (textureName.empty ()) {
 		continue;
 	    }
 

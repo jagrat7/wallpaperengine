@@ -29,7 +29,7 @@ public:
 	CRenderable& renderable, std::shared_ptr<const FBOProvider> fboProvider, const MaterialPass& pass,
 	std::optional<std::reference_wrapper<const ImageEffectPassOverride>> override,
 	std::optional<std::reference_wrapper<const TextureMap>> binds,
-	std::optional<std::reference_wrapper<std::string>> target
+	std::optional<std::reference_wrapper<std::string>> target, bool effectPass = false
     );
     ~CPass ();
 
