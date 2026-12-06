@@ -1,0 +1,207 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <unistd.h>
+
+#include "WallpaperEngine/Assets/AssetLocator.h"
+#include "WallpaperEngine/Render/Shaders/GLSLContext.h"
+#include "WallpaperEngine/Render/Shaders/Shader.h"
+#include "WallpaperEngine/Render/Shaders/Variables/ShaderVariableFloat.h"
+#include "WallpaperEngine/Render/Shaders/Variables/ShaderVariableVector4.h"
+
+using namespace WallpaperEngine::Assets;
+using namespace WallpaperEngine::FileSystem;
+using namespace WallpaperEngine::Render::Shaders;
+
+namespace {
+struct ShaderFolder {
+    ShaderFolder () :
+	root (std::filesystem::temp_directory_path () / ("lwe-shader-parameters-" + std::to_string (::getpid ()))) {
+	std::filesystem::remove_all (this->root);
+	std::filesystem::create_directories (this->root / "shaders");
+    }
+    ~ShaderFolder () { std::filesystem::remove_all (this->root); }
+
+    void write (const std::string& name, const std::string& text) const {
+	std::ofstream (this->root / "shaders" / name) << text;
+    }
+
+    [[nodiscard]] AssetLocator locator () const {
+	auto container = std::make_unique<Container> ();
+	container->mount (this->root, "/");
+	return AssetLocator (std::move (container));
+    }
+
+    const std::filesystem::path root;
+};
+
+struct Compiled {
+    Compiled (const AssetLocator& locator, const std::string& name, ComboMap combos) :
+	combos (std::move (combos)), shader (
+					 locator, name, this->combos, this->overrideCombos, this->textures,
+					 this->textures, this->constants, this->constants
+				     ) {
+	this->shader.retainActiveParameters (
+	    GLSLContext::get ().toGlsl (this->shader.vertex (), this->shader.fragment ())
+	);
+    }
+
+    ComboMap combos;
+    ComboMap overrideCombos;
+    TextureMap textures;
+    ShaderConstantMap constants;
+    Shader shader;
+};
+} // namespace
+
+// Foliage Sway declares g_Speed and g_Phase in both stages, with different material keys and defaults, and reads
+// them only in the stage the MODE combo selects. Wallpaper Engine keeps a stage's annotation only for the uniforms its
+// reflection of the compiled stage marks as used (0x1400daa90), so the UV mode gets the fragment's 5 and .5.
+TEST_CASE ("a stage's parameters are only the uniforms it reads", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"sway.vert",
+	"uniform mat4 g_ModelViewProjectionMatrix;\n"
+	"uniform float g_Time;\n"
+	"uniform float g_Speed; // {\"material\":\"speed\",\"default\":1}\n"
+	"uniform float g_Phase; // {\"material\":\"phase\",\"default\":0}\n"
+	"attribute vec3 a_Position;\n"
+	"void main() {\n"
+	"#if MODE == 1\n"
+	"\tgl_Position = mul(vec4(a_Position + sin(g_Phase + g_Speed * g_Time), 1.0), g_ModelViewProjectionMatrix);\n"
+	"#else\n"
+	"\tgl_Position = mul(vec4(a_Position, 1.0), g_ModelViewProjectionMatrix);\n"
+	"#endif\n"
+	"}\n"
+    );
+    folder.write (
+	"sway.frag",
+	"// [COMBO] {\"material\":\"mode\",\"combo\":\"MODE\",\"type\":\"options\",\"default\":0}\n"
+	"uniform float g_Time;\n"
+	"uniform float g_Speed; // {\"material\":\"speeduv\",\"default\":5}\n"
+	"uniform float g_Phase; // {\"material\":\"phase\",\"default\":0.5}\n"
+	"void main() {\n"
+	"#if MODE == 0\n"
+	"\tgl_FragColor = vec4(sin(g_Phase + g_Speed * g_Time));\n"
+	"#else\n"
+	"\tgl_FragColor = vec4(1.0);\n"
+	"#endif\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+
+    SECTION ("UV mode takes the fragment's declarations") {
+	const Compiled uv (locator, "sway", { { "MODE", 0 } });
+
+	CHECK (uv.shader.getVertex ().getParameters ().empty ());
+	CHECK (uv.shader.findParameter ("speed").vertex == nullptr);
+	CHECK (uv.shader.findParameter ("speed").fragment == nullptr);
+
+	const auto speed = uv.shader.findParameter ("speeduv");
+	REQUIRE (speed.fragment != nullptr);
+	CHECK (speed.fragment->getFloat () == 5.0f);
+
+	const auto phase = uv.shader.findParameter ("phase");
+	CHECK (phase.vertex == nullptr);
+	REQUIRE (phase.fragment != nullptr);
+	CHECK (phase.fragment->getFloat () == 0.5f);
+    }
+
+    SECTION ("vertex mode takes the vertex declarations") {
+	const Compiled vertex (locator, "sway", { { "MODE", 1 } });
+
+	CHECK (vertex.shader.getFragment ().getParameters ().empty ());
+	CHECK (vertex.shader.findParameter ("speeduv").fragment == nullptr);
+
+	const auto speed = vertex.shader.findParameter ("speed");
+	REQUIRE (speed.vertex != nullptr);
+	CHECK (speed.vertex->getFloat () == 1.0f);
+
+	const auto phase = vertex.shader.findParameter ("phase");
+	CHECK (phase.fragment == nullptr);
+	REQUIRE (phase.vertex != nullptr);
+	CHECK (phase.vertex->getFloat () == 0.0f);
+    }
+}
+
+// Clouds declares g_CloudSpeeds as a vec2 in the vertex stage under PERSPECTIVE == 0 and as a vec4 in the fragment
+// stage otherwise; with perspective on, the dead vec2 must not decide the type uploaded to the live vec4.
+TEST_CASE ("a declaration the combos switch off doesn't shadow the live one", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"clouds.vert",
+	"// [COMBO] {\"material\":\"perspective\",\"combo\":\"PERSPECTIVE\",\"type\":\"options\",\"default\":0}\n"
+	"uniform mat4 g_ModelViewProjectionMatrix;\n"
+	"attribute vec3 a_Position;\n"
+	"#if PERSPECTIVE == 0\n"
+	"uniform float g_Time;\n"
+	"uniform vec2 g_CloudSpeeds; // {\"material\":\"speed\",\"default\":\"0.01 -0.02\"}\n"
+	"varying vec2 v_Scroll;\n"
+	"#endif\n"
+	"void main() {\n"
+	"\tgl_Position = mul(vec4(a_Position, 1.0), g_ModelViewProjectionMatrix);\n"
+	"#if PERSPECTIVE == 0\n"
+	"\tv_Scroll = g_CloudSpeeds * g_Time;\n"
+	"#endif\n"
+	"}\n"
+    );
+    folder.write (
+	"clouds.frag",
+	"// [COMBO] {\"material\":\"blend\",\"combo\":\"BLENDMODE\",\"type\":\"imageblending\",\"default\":0}\n"
+	"#if PERSPECTIVE == 0\n"
+	"varying vec2 v_Scroll;\n"
+	"#else\n"
+	"uniform float g_Time;\n"
+	"uniform vec4 g_CloudSpeeds; // {\"material\":\"speed\",\"default\":\"0.01 0.01 -0.02 -0.02\"}\n"
+	"#endif\n"
+	"void main() {\n"
+	"#if PERSPECTIVE == 0\n"
+	"\tgl_FragColor = vec4(v_Scroll, 0.0, 1.0);\n"
+	"#else\n"
+	"\tgl_FragColor = g_CloudSpeeds * g_Time;\n"
+	"#endif\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+
+    SECTION ("perspective on") {
+	const Compiled perspective (locator, "clouds", { { "PERSPECTIVE", 1 } });
+	const auto speed = perspective.shader.findParameter ("speed");
+
+	CHECK (speed.vertex == nullptr);
+	REQUIRE (speed.fragment != nullptr);
+	CHECK (speed.fragment->is<Variables::ShaderVariableVector4> ());
+	CHECK (speed.fragment->getName () == "g_CloudSpeeds");
+    }
+
+    SECTION ("perspective off") {
+	const Compiled flat (locator, "clouds", { { "PERSPECTIVE", 0 } });
+	const auto speed = flat.shader.findParameter ("speed");
+
+	CHECK (speed.fragment == nullptr);
+	REQUIRE (speed.vertex != nullptr);
+	CHECK_FALSE (speed.vertex->is<Variables::ShaderVariableVector4> ());
+    }
+}
+
+TEST_CASE ("the translation lists the uniforms each stage reads", "[shaders]") {
+    const auto translation = GLSLContext::get ().toGlsl (
+	"#version 330\n"
+	"uniform float a;\n"
+	"uniform float unused;\n"
+	"uniform float both;\n"
+	"void main() { gl_Position = vec4(a + both); }\n",
+	"#version 330\n"
+	"uniform sampler2D g_Texture0;\n"
+	"uniform float both;\n"
+	"uniform float unused;\n"
+	"out vec4 color;\n"
+	"void main() { color = texture(g_Texture0, vec2(both)); }\n"
+    );
+
+    CHECK (translation.vertexUniforms == std::set<std::string> { "a", "both" });
+    CHECK (translation.fragmentUniforms == std::set<std::string> { "g_Texture0", "both" });
+}

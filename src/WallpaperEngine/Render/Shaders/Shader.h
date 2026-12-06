@@ -71,6 +71,13 @@ public:
      * @return
      */
     [[nodiscard]] ParameterSearchResult findParameter (const std::string& name) const;
+    /**
+     * Keeps only the parameters each stage reads once translated (0x1400daa90 filters annotations by the
+     * stage's reflection)
+     *
+     * @param translation The translated stages
+     */
+    void retainActiveParameters (const GLSLContext::Translation& translation);
 
 private:
     /**

@@ -2,6 +2,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "GLSLContext.h"
@@ -53,6 +54,14 @@ public:
      * @return The parameters the shader unit has as input
      */
     [[nodiscard]] const std::vector<Variables::ShaderVariable*>& getParameters () const;
+    /**
+     * Drops the parameters of uniforms this stage never reads. Wallpaper Engine keeps a stage's uniform
+     * annotations only for the variables its reflection of the compiled stage marks as used, so a declaration
+     * the resolved combos switch off can't shadow the live one in the other stage
+     *
+     * @param activeUniforms The uniforms the translated stage reads
+     */
+    void retainActiveParameters (const std::set<std::string>& activeUniforms);
     /**
      * @return The textures this shader unit requires
      */

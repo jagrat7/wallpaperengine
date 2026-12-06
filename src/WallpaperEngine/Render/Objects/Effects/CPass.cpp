@@ -1052,8 +1052,11 @@ void CPass::setupShaders () {
 	this->m_override.textures, this->m_override.constants, this->m_pass.constants, textureFlags
     );
 
-    const auto [vertex, fragment]
+    const auto translation
 	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    const auto& vertex = translation.vertex;
+    const auto& fragment = translation.fragment;
+    this->m_shader->retainActiveParameters (translation);
 
     // compile the shaders
     const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);

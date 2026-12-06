@@ -134,7 +134,23 @@ GLSLContext& GLSLContext::get () {
 
 static constexpr size_t MAX_TRANSLATION_BYTES = 8 * 1024 * 1024;
 
-std::pair<std::string, std::string> GLSLContext::toGlsl (const std::string& vertex, const std::string& fragment) {
+// the uniforms a stage reads from its entry point; declared but unread ones are left out
+static std::set<std::string> activeUniforms (const spirv_cross::Compiler& compiler) {
+    const auto resources = compiler.get_shader_resources (compiler.get_active_interface_variables ());
+    std::set<std::string> names;
+
+    for (const auto& uniform : resources.gl_plain_uniforms) {
+	names.insert (uniform.name);
+    }
+
+    for (const auto& sampler : resources.sampled_images) {
+	names.insert (sampler.name);
+    }
+
+    return names;
+}
+
+GLSLContext::Translation GLSLContext::toGlsl (const std::string& vertex, const std::string& fragment) {
     const std::string key = vertex + '\0' + fragment;
 
     if (const auto cached = this->m_translations.find (key); cached != this->m_translations.end ()) {
@@ -203,12 +219,14 @@ std::pair<std::string, std::string> GLSLContext::toGlsl (const std::string& vert
     options.es = false;
     fragmentCompiler.set_common_options (options);
 
-    std::pair<std::string, std::string> translated {
-	vertexCompiler.compile () + "#if 0\n" + vertex + "\n#endif",
-	fragmentCompiler.compile () + "#if 0\n" + fragment + "\n#endif"
+    Translation translated {
+	.vertex = vertexCompiler.compile () + "#if 0\n" + vertex + "\n#endif",
+	.fragment = fragmentCompiler.compile () + "#if 0\n" + fragment + "\n#endif",
+	.vertexUniforms = activeUniforms (vertexCompiler),
+	.fragmentUniforms = activeUniforms (fragmentCompiler),
     };
 
-    const size_t bytes = key.size () + translated.first.size () + translated.second.size ();
+    const size_t bytes = key.size () + translated.vertex.size () + translated.fragment.size ();
 
     if (this->m_translationBytes + bytes > MAX_TRANSLATION_BYTES) {
 	this->m_translations.clear ();

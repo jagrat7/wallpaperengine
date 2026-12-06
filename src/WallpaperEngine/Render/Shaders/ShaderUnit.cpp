@@ -1038,6 +1038,17 @@ const std::string& ShaderUnit::compile () {
 }
 
 const std::vector<Variables::ShaderVariable*>& ShaderUnit::getParameters () const { return this->m_parameters; }
+
+void ShaderUnit::retainActiveParameters (const std::set<std::string>& activeUniforms) {
+    std::erase_if (this->m_parameters, [&activeUniforms] (const Variables::ShaderVariable* parameter) {
+	if (activeUniforms.contains (parameter->getName ())) {
+	    return false;
+	}
+
+	delete parameter;
+	return true;
+    });
+}
 const TextureMap& ShaderUnit::getTextures () const { return this->m_defaultTextures; }
 
 const std::map<int, glm::vec4>& ShaderUnit::getPaintDefaultColors () const { return this->m_paintDefaultColors; }
