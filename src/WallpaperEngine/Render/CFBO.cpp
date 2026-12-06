@@ -3,6 +3,41 @@
 
 using namespace WallpaperEngine::Render;
 
+namespace {
+struct Storage {
+    GLint internalFormat;
+    GLenum pixelFormat;
+    GLenum pixelType;
+};
+
+/**
+ * The smallest color-renderable GL storage for a render target format. GL doesn't guarantee three-channel
+ * 8-bit or half-float render targets (Direct3D 11, which Wallpaper Engine draws with, has neither), so those
+ * get an alpha channel; block compressed formats can't be drawn to and use RGBA8.
+ */
+Storage storageFor (const TextureFormat format) {
+    switch (format) {
+	case TextureFormat_RGBA16161616f:
+	case TextureFormat_RGB161616f:
+	    return { GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT };
+	case TextureFormat_RG1616f:
+	    return { GL_RG16F, GL_RG, GL_HALF_FLOAT };
+	case TextureFormat_R16f:
+	    return { GL_R16F, GL_RED, GL_HALF_FLOAT };
+	case TextureFormat_RG88:
+	    return { GL_RG8, GL_RG, GL_UNSIGNED_BYTE };
+	case TextureFormat_R8:
+	    return { GL_R8, GL_RED, GL_UNSIGNED_BYTE };
+	case TextureFormat_RGB565:
+	    return { GL_RGB565, GL_RGB, GL_UNSIGNED_SHORT_5_6_5 };
+	case TextureFormat_RGBa1010102:
+	    return { GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV };
+	default:
+	    return { GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE };
+    }
+}
+} // namespace
+
 CFBO::CFBO (
     std::string name, const TextureFormat format, const uint32_t flags, const float scale, uint32_t realWidth,
     uint32_t realHeight, uint32_t textureWidth, uint32_t textureHeight
@@ -38,11 +73,10 @@ void CFBO::createGL (const uint32_t textureWidth, const uint32_t textureHeight) 
     glGenTextures (1, &this->m_texture);
     // bind the new texture to set settings on it
     glBindTexture (GL_TEXTURE_2D, this->m_texture);
-    if (format == TextureFormat_RGBA16161616f) {
-	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA16F, textureWidth, textureHeight, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
-    } else {
-	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, textureWidth, textureHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    }
+    const auto [internalFormat, pixelFormat, pixelType] = storageFor (format);
+    glTexImage2D (
+	GL_TEXTURE_2D, 0, internalFormat, textureWidth, textureHeight, 0, pixelFormat, pixelType, nullptr
+    );
     // label stuff for debugging
 #if !NDEBUG
     glObjectLabel (GL_TEXTURE, this->m_texture, -1, this->m_name.c_str ());

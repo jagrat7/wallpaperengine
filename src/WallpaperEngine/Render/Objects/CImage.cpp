@@ -704,7 +704,8 @@ void CImage::setup () {
 		// create all the fbos for this effect
 		for (const auto& fbo : cur->effect->fbos) {
 		    effectFBOs[fbo->name] = fboProvider->create (
-			*fbo, this->m_texture->getFlags (), this->getScene ().clampToEffectCap (this->getSize ())
+			*fbo, this->m_texture->getFlags (), this->getScene ().clampToEffectCap (this->getSize ()),
+			this->getScene ().isHdrBloom ()
 		    );
 		}
 

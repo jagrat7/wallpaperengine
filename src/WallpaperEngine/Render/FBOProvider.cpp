@@ -8,17 +8,15 @@ using namespace WallpaperEngine::Data::Model;
 
 namespace {
 uint32_t bytesPerTexel (const TextureFormat format) {
+    // what CFBO actually allocates: three-channel formats are stored with an alpha channel
     switch (format) {
 	case TextureFormat_RGBA16161616f:
-	    return 8;
 	case TextureFormat_RGB161616f:
-	    return 6;
+	    return 8;
 	case TextureFormat_RG1616f:
 	    return 4;
 	case TextureFormat_RGBa1010102:
 	    return 4;
-	case TextureFormat_RGB888:
-	    return 3;
 	case TextureFormat_RG88:
 	case TextureFormat_RGB565:
 	case TextureFormat_R16f:
@@ -51,19 +49,53 @@ void logAllocation (const std::string& name, const TextureFormat format, const f
 
 FBOProvider::FBOProvider (const FBOProvider* parent) : m_parent (parent) { }
 
-std::shared_ptr<CFBO> FBOProvider::create (const FBO& base, uint32_t flags, const glm::vec2 size) {
+TextureFormat FBOProvider::resolveFormat (const std::string& format, const bool hdrBackbuffer) {
+    if (format == "rgba_backbuffer") {
+	return hdrBackbuffer ? TextureFormat_RGBA16161616f : TextureFormat_ARGB8888;
+    }
+    if (format == "rgb_backbuffer") {
+	return hdrBackbuffer ? TextureFormat_RGB161616f : TextureFormat_RGB888;
+    }
+
+    // the remaining entries of Wallpaper Engine's table (rgba16161616, rgb161616, their S variants and
+    // rgba8888s) are unsigned or signed normalized formats this renderer has no enum for: they keep the
+    // nearest float format so no precision or sign is lost. Block compressed formats can't be drawn to.
+    static const std::map<std::string, TextureFormat> formats = {
+	{ "rgba8888", TextureFormat_ARGB8888 },
+	{ "rgb888", TextureFormat_RGB888 },
+	{ "rg88", TextureFormat_RG88 },
+	{ "r8", TextureFormat_R8 },
+	{ "rgb565", TextureFormat_RGB565 },
+	{ "rgba16161616f", TextureFormat_RGBA16161616f },
+	{ "rgb161616f", TextureFormat_RGB161616f },
+	{ "rg1616f", TextureFormat_RG1616f },
+	{ "r16f", TextureFormat_R16f },
+	{ "rgba1010102", TextureFormat_RGBa1010102 },
+	{ "rgba16161616", TextureFormat_RGBA16161616f },
+	{ "rgb161616", TextureFormat_RGB161616f },
+	{ "rgba16161616S", TextureFormat_RGBA16161616f },
+	{ "rgb161616S", TextureFormat_RGB161616f },
+	{ "rgba8888s", TextureFormat_RGBA16161616f },
+    };
+
+    // unknown strings, and the block compressed ones, fall back to rgba8888 like Wallpaper Engine's lookup
+    const auto it = formats.find (format);
+    return it == formats.end () ? TextureFormat_ARGB8888 : it->second;
+}
+
+std::shared_ptr<CFBO>
+FBOProvider::create (const FBO& base, uint32_t flags, const glm::vec2 size, const bool hdrBackbuffer) {
     const glm::vec2 fboSize = base.size.has_value () ? glm::vec2 (*base.size) : size / base.scale;
+    const TextureFormat format = resolveFormat (base.format, hdrBackbuffer);
 
     if (base.repeat) {
 	flags &= ~(TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder);
     }
 
-    logAllocation (base.name, TextureFormat_ARGB8888, fboSize.x, fboSize.y);
+    logAllocation (base.name, format, fboSize.x, fboSize.y);
 
     return this->m_fbos[base.name] = std::make_shared<CFBO> (
-	       base.name,
-	       // TODO: PROPERLY DETERMINE FBO FORMAT BASED ON THE STRING
-	       TextureFormat_ARGB8888, flags, base.scale, fboSize.x, fboSize.y, fboSize.x, fboSize.y
+	       base.name, format, flags, base.scale, fboSize.x, fboSize.y, fboSize.x, fboSize.y
 	   );
 }
 
