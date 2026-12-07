@@ -2663,13 +2663,15 @@ void CParticle::applyParallaxToModelMatrix (glm::mat4& matrix) const {
 }
 
 void CParticle::updateParticleViewProjection () {
+    const auto& camera = getScene ().getCamera ();
     if ((m_particle.flags & 4) != 0) {
-	float width = getScene ().getCamera ().getWidth ();
-	float height = getScene ().getCamera ().getHeight ();
+	float width = camera.getWidth ();
+	float height = camera.getHeight ();
 	float aspect = width / height;
-	float fov = glm::radians (getScene ().getCamera ().getFov ());
-	float nearz = getScene ().getCamera ().getNearZ ();
-	float farz = getScene ().getCamera ().getFarZ ();
+	// perspectiveoverridefov replaces fov in orthographic scenes, as for perspective layers
+	float fov = glm::radians (camera.isOrthogonal () ? camera.getOverrideFov () : camera.getFov ());
+	float nearz = camera.getNearZ ();
+	float farz = camera.getFarZ ();
 
 	const float eyeZ = (height * 0.5f) / std::tan (fov * 0.5f);
 	farz = std::max (farz, eyeZ + height);
@@ -2678,11 +2680,12 @@ void CParticle::updateParticleViewProjection () {
 	glm::mat4 perspectiveView
 	    = glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f, 0.0f, 0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
 
-	m_viewProjectionMatrix = perspectiveProj * perspectiveView;
+	m_viewProjectionMatrix
+	    = perspectiveProj * perspectiveView * (camera.isOrthogonal () ? camera.getLookAt () : glm::mat4 (1.0f));
 	m_eyePosition = glm::vec3 (0.0f, 0.0f, eyeZ);
     } else {
 	// Orthographic projection from scene camera
-	m_viewProjectionMatrix = getScene ().getCamera ().getProjection () * getScene ().getCamera ().getLookAt ();
+	m_viewProjectionMatrix = camera.getProjection () * camera.getLookAt ();
 	// For 2D/orthographic scenes the camera eye is at (0,0,0). The shader's
 	// ComputeParticleTrailTangents uses cross(eyeDirection, velocity) to
 	// compute the trail ribbon width. With eye at z=0 and particles at z=0,

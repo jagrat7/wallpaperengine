@@ -690,7 +690,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/EngineUniforms.cpp
         src/WallpaperEngine/Testing/Cases/MouseHook.cpp
         src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp
-        src/WallpaperEngine/Testing/Cases/SharedFonts.cpp)
+        src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
+        src/WallpaperEngine/Testing/Cases/CameraShake.cpp)
 endif()
 
 add_library(

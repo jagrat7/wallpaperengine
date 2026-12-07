@@ -440,7 +440,7 @@ void CModel::updateMatrices () {
 	m_modelMatrix = glm::scale (m_modelMatrix, rawScale);
 
 	m_viewProjectionMatrix = cam.getProjection () * cam.getLookAt ();
-	m_eyePosition = cam.getEye ();
+	m_eyePosition = cam.getEye () + cam.getShakeOffset ();
 
 	static const bool s_vpProbe = getenv ("LWE_CAMPROBE") != nullptr;
 	static int s_vpProbeCount = 0;
@@ -473,11 +473,9 @@ void CModel::updateMatrices () {
     m_modelMatrix = glm::scale (m_modelMatrix, glm::vec3 (1.0f, -1.0f, 1.0f));
 
     if (m_model.perspective) {
-	// Same construction as CImage::buildScreenViewProjection: eye distance from the
-	// SCENE fov (z=0 framing matches ortho), projection fov from perspectiveoverridefov
-	const float sceneFov = glm::radians (cam.getFov ());
-	const float overrideFov = cam.getOverrideFov ();
-	const float projFov = overrideFov > 0.0f ? glm::radians (overrideFov) : sceneFov;
+	// Same construction as CImage::buildScreenViewProjection: perspectiveoverridefov,
+	// with the eye placed so the z=0 plane keeps the ortho framing
+	const float projFov = glm::radians (cam.getOverrideFov ());
 	const float eyeZ = (sceneH * 0.5f) / std::tan (projFov * 0.5f);
 	const float nearz = std::max (cam.getNearZ (), 1.0f);
 	const float farz = std::max (cam.getFarZ (), eyeZ + 10.0f * sceneH);
@@ -486,8 +484,10 @@ void CModel::updateMatrices () {
 	const glm::mat4 view
 	    = glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f, 0.0f, 0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
 
-	m_viewProjectionMatrix = proj * view;
-	m_eyePosition = glm::vec3 (0.0f, 0.0f, eyeZ);
+	// the camera shake pan; this layout space is y-down like the ortho view
+	const glm::vec3& shake = cam.getShakeOffset ();
+	m_viewProjectionMatrix = proj * view * cam.getLookAt ();
+	m_eyePosition = glm::vec3 (shake.x, -shake.y, eyeZ);
     } else {
 	m_viewProjectionMatrix = cam.getProjection () * cam.getLookAt ();
 	m_eyePosition = glm::vec3 (0.0f, 0.0f, 1000.0f);

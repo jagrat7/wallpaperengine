@@ -1429,9 +1429,9 @@ glm::mat4 CImage::buildScreenViewProjection () const {
     }
     const float sceneW = cam.getWidth ();
     const float sceneH = cam.getHeight ();
-    const float sceneFov = glm::radians (cam.getFov ());
-    const float overrideFov = cam.getOverrideFov ();
-    const float projFov = overrideFov > 0.0f ? glm::radians (overrideFov) : sceneFov;
+    // Wallpaper Engine draws perspective layers of an orthographic scene with
+    // perspectiveoverridefov, and the scene fov otherwise
+    const float projFov = glm::radians (cam.isOrthogonal () ? cam.getOverrideFov () : cam.getFov ());
     const float eyeZ = (sceneH * 0.5f) / std::tan (projFov * 0.5f);
     const float nearz = std::max (cam.getNearZ (), 1.0f);
     const float farz = std::max (cam.getFarZ (), eyeZ + 10.0f * sceneH);
@@ -1439,7 +1439,8 @@ glm::mat4 CImage::buildScreenViewProjection () const {
     const glm::mat4 proj = glm::perspective (projFov, sceneW / sceneH, nearz, farz);
     const glm::mat4 view
 	= glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f, 0.0f, 0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
-    return proj * view;
+    // an ortho scene's view is the camera shake pan, which moves these layers too
+    return proj * view * (cam.isOrthogonal () ? cam.getLookAt () : glm::mat4 (1.0f));
 }
 
 void CImage::updateScreenSpacePosition () {

@@ -85,9 +85,10 @@ SceneUniquePtr WallpaperParser::parseScene (const JSON& file, Project& project) 
                 },
                 .shake = {
                     .enabled = general.user ("camerashake", properties, false),
-                    .amplitude = general.user ("camerashakeamplitude", properties, 0.0f),
-                    .roughness = general.user ("camerashakeroughness", properties, 0.0f),
-                    .speed = general.user ("camerashakespeed", properties, 0.0f),
+                    // Wallpaper Engine's defaults (FUN_140182d60)
+                    .amplitude = general.user ("camerashakeamplitude", properties, 0.5f),
+                    .roughness = general.user ("camerashakeroughness", properties, 1.0f),
+                    .speed = general.user ("camerashakespeed", properties, 3.0f),
                 },
                 .configuration = {
                     .center = camera.require <glm::vec3> ("center", "Camera must have a center position"),
@@ -107,7 +108,7 @@ SceneUniquePtr WallpaperParser::parseScene (const JSON& file, Project& project) 
                                                                     : camera.user ("farz", properties, 1000.0f),
                     .fov = general.find ("fov") != general.end () ? general.user ("fov", properties, 50.0f)
                                                                   : camera.user ("fov", properties, 50.0f),
-                    .overrideFov = general.user ("perspectiveoverridefov", properties, 0.0f),
+                    .overrideFov = general.user ("perspectiveoverridefov", properties, 95.0f),
                     .zoom = general.user ("zoom", properties, 1.0f)
                 }
             },
