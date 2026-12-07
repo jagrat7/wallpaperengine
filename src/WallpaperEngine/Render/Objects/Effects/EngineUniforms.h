@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/mat4x4.hpp>
+#include <optional>
 #include <glm/vec4.hpp>
 
 // Values Wallpaper Engine 2.8.52 feeds effect shaders, worked out from its uniform switch
@@ -23,6 +24,16 @@ namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
 [[nodiscard]] glm::mat4 textureProjection (const glm::mat4& screenMvp, const glm::vec4& rect, float z = 0.0f);
 
 /**
+ * The inverse effect shaders use to take a screen position (clip x and y, z = 0, w = 1) back onto the layer's quad.
+ * Only the quad's plane (quad z = 0) is inverted, as a 2D homography: a full 4x4 inverse would unproject onto a
+ * plane parallel to the screen, which for a perspective layer is not the layer's plane. For a layer drawn without
+ * perspective the two agree
+ *
+ * @return Nothing when the layer has collapsed to a line or a point, or the result isn't finite
+ */
+[[nodiscard]] std::optional<glm::mat4> planeInverse (const glm::mat4& quadToClip);
+
+/**
  * Maps the [-1,1] quad an intermediate effect pass draws to the layer's scene-space rectangle, so each texel lands
  * where the last pass draws it. For a pass that draws to an effect FBO, Wallpaper Engine sets g_EffectModelMatrix and
  * g_EffectModelViewProjectionMatrix to scale(width / 2, height / 2) times the layer's model and model-view-projection
@@ -31,7 +42,7 @@ namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
  *
  * @param rect The layer's scene-space rectangle as CImage keeps it (see textureProjection)
  */
-[[nodiscard]] glm::mat4 effectQuadToScene (const glm::vec4& rect);
+[[nodiscard]] glm::mat4 effectQuadToScene (const glm::vec4& rect, float z = 0.0f);
 
 /**
  * Wallpaper Engine never sets g_UserAlpha itself: the layer's alpha reaches its own material through

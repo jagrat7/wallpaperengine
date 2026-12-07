@@ -6,6 +6,7 @@
 #include "CRenderable.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iterator>
 #include <optional>
@@ -1474,9 +1475,22 @@ void CImage::updateScreenSpacePosition () {
 
     // a layer scaled to zero on either axis has no inverse; keep the last one so simulations that feed their own
     // buffers don't pick up NaN
-    if (this->m_pos.x != this->m_pos.z && this->m_pos.y != this->m_pos.w) {
-	this->m_effectTextureProjectionInverse = glm::inverse (this->m_effectTextureProjection);
+    if (const auto inverse = Effects::EngineUniforms::planeInverse (this->m_effectTextureProjection)) {
+	this->m_effectTextureProjectionInverse = *inverse;
     }
+    const auto finiteInverse = [] (const glm::mat4& matrix, glm::mat4& inverse) {
+	const glm::mat4 candidate = glm::inverse (matrix);
+
+	for (int c = 0; c < 4; c++) {
+	    for (int r = 0; r < 4; r++) {
+		if (!std::isfinite (candidate[c][r])) {
+		    return;
+		}
+	    }
+	}
+
+	inverse = candidate;
+    };
 
     {
 	const float sx = (this->m_pos.z - this->m_pos.x) / std::max (this->m_size.x, 1.0f);
@@ -1490,9 +1504,9 @@ void CImage::updateScreenSpacePosition () {
 	this->m_modelViewProjectionCopyInverse = this->m_modelViewProjectionScreenInverse;
     }
 
-    this->m_effectModelPass = Effects::EngineUniforms::effectQuadToScene (this->m_pos);
+    this->m_effectModelPass = Effects::EngineUniforms::effectQuadToScene (this->m_pos, z);
     this->m_effectModelViewProjectionPass = mvp * this->m_effectModelPass;
-    this->m_effectModelViewProjectionPassInverse = glm::inverse (this->m_effectModelViewProjectionPass);
+    finiteInverse (this->m_effectModelViewProjectionPass, this->m_effectModelViewProjectionPassInverse);
     // a passthrough layer's first pass already draws scene-space vertices with the layer's matrix
     this->m_effectModelCopy = this->getImage ().model->passthrough
 	? this->m_modelMatrix
@@ -1500,7 +1514,7 @@ void CImage::updateScreenSpacePosition () {
     this->m_effectModelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionCopy
 	: mvp * this->m_effectModelCopy;
-    this->m_effectModelViewProjectionCopyInverse = glm::inverse (this->m_effectModelViewProjectionCopy);
+    finiteInverse (this->m_effectModelViewProjectionCopy, this->m_effectModelViewProjectionCopyInverse);
 
     static const bool s_mvpDump = getenv ("LWE_IMGDUMP") != nullptr;
     if (s_mvpDump) {

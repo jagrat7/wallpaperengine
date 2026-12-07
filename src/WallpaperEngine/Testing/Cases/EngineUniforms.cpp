@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -81,7 +82,7 @@ TEST_CASE ("the effect quad's corners land on the layer's corners in Wallpaper E
 TEST_CASE ("the inverse puts the pointer on the texel under it on a scaled, offset, rotated layer", "[uniforms]") {
     const glm::vec4 rect = layerRect ({ 1200, 400 }, { 600, 300 });
     const glm::mat4 mvp = rotated (screenProjection (), rect, 0.5f);
-    const glm::mat4 inverse = glm::inverse (EngineUniforms::textureProjection (mvp, rect));
+    const glm::mat4 inverse = *EngineUniforms::planeInverse (EngineUniforms::textureProjection (mvp, rect));
 
     for (const glm::vec2 uv : { glm::vec2 (0.1f, 0.1f), glm::vec2 (0.9f, 0.2f), glm::vec2 (0.5f, 0.5f), glm::vec2 (0.25f, 0.8f) }) {
 	const glm::vec2 pointer = layerUvOnScreen (mvp, rect, uv);
@@ -94,6 +95,33 @@ TEST_CASE ("the inverse puts the pointer on the texel under it on a scaled, offs
     const glm::vec2 pointer = layerUvOnScreen (mvp, rect, { 0.1f, 0.1f });
     const glm::vec2 viaIdentity = pointerToLayerUv (glm::mat4 (1.0f), pointer);
     CHECK_FALSE (std::abs (viaIdentity.x - 0.1f) < 0.05f);
+}
+
+TEST_CASE ("the pointer inverse lands on a perspective layer's own plane", "[uniforms]") {
+    // CImage's perspective view: a 60 degree camera looking down -z, the layer pushed back to z = -3000
+    const float eyeZ = (kSceneH * 0.5f) / std::tan (glm::radians (30.0f));
+    const glm::mat4 mvp = glm::perspective (glm::radians (60.0f), kSceneW / kSceneH, 1.0f, eyeZ + 10.0f * kSceneH)
+	* glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
+    const glm::vec4 rect = layerRect ({ 1200, 400 }, { 1920, 1080 });
+    const glm::mat4 projection = EngineUniforms::textureProjection (mvp, rect, -3000.0f);
+    const auto inverse = EngineUniforms::planeInverse (projection);
+    REQUIRE (inverse.has_value ());
+
+    for (const glm::vec2 quad : { glm::vec2 (-0.8f, 0.6f), glm::vec2 (0.8f, -0.6f), glm::vec2 (0.0f, 0.0f) }) {
+	const glm::vec4 clip = projection * glm::vec4 (quad, 0.0f, 1.0f);
+	const glm::vec4 q = *inverse * glm::vec4 (clip.x / clip.w, clip.y / clip.w, 0.0f, 1.0f);
+	CHECK_THAT (q.x / q.w, WithinAbs (quad.x, kEps));
+	CHECK_THAT (q.y / q.w, WithinAbs (quad.y, kEps));
+
+	// a full inverse unprojects onto a plane facing the screen and misses the layer
+	const glm::vec4 full = glm::inverse (projection) * glm::vec4 (clip.x / clip.w, clip.y / clip.w, 0.0f, 1.0f);
+	CHECK_FALSE ((std::abs (full.x / full.w - quad.x) < 0.01f && quad.x != 0.0f));
+    }
+}
+
+TEST_CASE ("the pointer inverse refuses a layer collapsed to a line", "[uniforms]") {
+    const glm::vec4 flat = layerRect ({ 960, 540 }, { 600, 0 });
+    CHECK_FALSE (EngineUniforms::planeInverse (EngineUniforms::textureProjection (screenProjection (), flat)).has_value ());
 }
 
 TEST_CASE ("g_PointerState marks the frame the button goes down and holds while it stays down", "[uniforms]") {
