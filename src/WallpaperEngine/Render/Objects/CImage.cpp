@@ -1506,16 +1506,19 @@ void CImage::updateScreenSpacePosition () {
 	this->m_modelViewProjectionCopyInverse = this->m_modelViewProjectionScreenInverse;
     }
 
-    this->m_effectModelPass = Effects::EngineUniforms::effectQuadToScene (this->m_pos, z);
-    this->m_effectModelViewProjectionPass = mvp * this->m_effectModelPass;
+    // Wallpaper Engine scales the layer's own world matrix, rotation included (0x1401e8030); mvp already carries the
+    // rotation, so the projections are built from the unrotated quad
+    const glm::mat4 effectQuad = Effects::EngineUniforms::effectQuadToScene (this->m_pos, z);
+    this->m_effectModelPass = rotModel * effectQuad;
+    this->m_effectModelViewProjectionPass = mvp * effectQuad;
     finiteInverse (this->m_effectModelViewProjectionPass, this->m_effectModelViewProjectionPassInverse);
     // a passthrough layer's first pass already draws scene-space vertices with the layer's matrix
     this->m_effectModelCopy = this->getImage ().model->passthrough
 	? this->m_modelMatrix
-	: this->m_effectModelPass * this->m_modelViewProjectionCopy;
+	: rotModel * effectQuad * this->m_modelViewProjectionCopy;
     this->m_effectModelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionCopy
-	: mvp * this->m_effectModelCopy;
+	: mvp * effectQuad * this->m_modelViewProjectionCopy;
     finiteInverse (this->m_effectModelViewProjectionCopy, this->m_effectModelViewProjectionCopyInverse);
 
     static const bool s_mvpDump = getenv ("LWE_IMGDUMP") != nullptr;
