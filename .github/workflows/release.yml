@@ -1,0 +1,142 @@
+# Builds the ready-to-run Linux x86_64 tarball of the engine.
+#
+# Every run builds it in ubuntu:24.04 with packaging/release/build.sh, checks it in
+# a clean Arch Linux container with packaging/release/smoke.sh, and keeps it as a
+# workflow artifact. A v* tag push (which must match VERSION), or a manual run with
+# "release" ticked, also creates or updates the GitHub release v<VERSION> and
+# attaches the tarball and its .sha256.
+name: Release tarball
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Create or update the release v<VERSION> for this commit
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tarball-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      name: ${{ steps.meta.outputs.name }}
+    steps:
+      - name: Install what checkout and the cache need
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd
+
+      - uses: actions/checkout@v4
+
+      - name: Read VERSION and the CEF version
+        id: meta
+        run: |
+          version="$(head -n1 VERSION | tr -d '[:space:]')"
+          cef="$(sed -n 's/^set(CEF_VERSION "\(.*\)")$/\1/p' CMakeLists.txt)"
+          test -n "$version" && test -n "$cef"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "name=linux-wallpaperengine-$version-linux-x86_64" >> "$GITHUB_OUTPUT"
+          echo "cef=$cef" >> "$GITHUB_OUTPUT"
+
+      - name: Check the tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v${{ steps.meta.outputs.version }}" ]; then
+            echo "tag $GITHUB_REF_NAME does not match VERSION ${{ steps.meta.outputs.version }}" >&2
+            exit 1
+          fi
+
+      # CMake downloads CEF into build/cef and skips the download when the archive is there
+      - name: Cache the CEF download
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/cef/*.tar.bz2
+            build/cef/*.tar.bz2.sha1
+          key: cef-${{ steps.meta.outputs.cef }}-linux64_minimal
+
+      - name: Build, bundle and smoke-test the tarball
+        run: bash packaging/release/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.name }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  # a clean system with a newer glibc and only what the bundle leaves to the system
+  smoke-arch:
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install the system libraries the tarball expects
+        run: |
+          pacman -Syu --noconfirm --needed \
+            binutils glibc gcc-libs mesa libglvnd libdrm \
+            libx11 libxext libxfixes libxrender libxrandr libxi libxcursor libxinerama \
+            libxcomposite libxdamage libxtst libxcb libxkbcommon libxshmfence wayland \
+            dbus libpulse alsa-lib systemd-libs nss nspr at-spi2-core libcups glib2 \
+            expat fontconfig freetype2 harfbuzz zlib zstd xz bzip2 lz4 pcre2 libffi \
+            util-linux-libs libgcrypt libgpg-error libcap
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: dist
+
+      - name: Check the checksum and run the smoke test
+        run: |
+          (cd dist && sha256sum -c "${{ needs.build.outputs.name }}.tar.gz.sha256")
+          bash packaging/release/smoke.sh "dist/${{ needs.build.outputs.name }}.tar.gz"
+
+  release:
+    needs: [build, smoke-arch]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: dist
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NAME: ${{ needs.build.outputs.name }}
+        run: |
+          tag="v$VERSION"
+          # never attach a build of one commit to a tag that names another
+          if tagged="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "$tag points at $tagged, but this run built $GITHUB_SHA" >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256" --clobber
+          else
+            gh release create "$tag" "dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256" \
+              --target "$GITHUB_SHA" --title "linux-wallpaperengine $VERSION" \
+              --notes "Ready-to-run Linux x86_64 build of linux-wallpaperengine $VERSION. Extract it anywhere and run linux-wallpaperengine from the extracted folder; it needs glibc 2.39 or newer."
+          fi
