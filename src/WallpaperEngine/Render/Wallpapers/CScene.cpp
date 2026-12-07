@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <ranges>
+#include <typeinfo>
 #include <unordered_map>
 
 extern float g_Time;
@@ -823,6 +824,22 @@ void CScene::stageShadowMatrices () {
     }
 }
 
+bool CScene::groupAncestorsVisible (const Object& object) const {
+    const Object* child = &object;
+    for (int depth = 0; child->parent.has_value () && depth < 32; depth++) {
+	const auto* parent = this->getObject (*child->parent);
+	if (parent == nullptr) {
+	    break;
+	}
+	child = &parent->getObject ();
+	if (typeid (*child) == typeid (Object) && !child->groupVisible->value->getBool ()) {
+	    return false;
+	}
+    }
+
+    return true;
+}
+
 void CScene::renderShadowAtlas () {
     if (this->m_shadowStage.viewCount == 0 || this->_rt_shadowAtlas == nullptr) {
 	return;
@@ -853,7 +870,8 @@ void CScene::renderShadowAtlas () {
 	glViewport (viewport.x, viewport.y, viewport.z, viewport.w);
 
 	for (auto* object : this->m_objectsByRenderOrder) {
-	    if (auto* model = dynamic_cast<Objects::CModel*> (object); model != nullptr) {
+	    if (auto* model = dynamic_cast<Objects::CModel*> (object);
+		model != nullptr && this->groupAncestorsVisible (model->getObject ())) {
 		model->renderShadow (this->m_shadowStage.matrices[feature]);
 	    }
 	}
@@ -868,7 +886,8 @@ void CScene::renderShadowAtlas () {
 	    const glm::ivec4& viewport = this->m_shadowStage.pointViewports[slot][face];
 	    glViewport (viewport.x, viewport.y, viewport.z, viewport.w);
 	    for (auto* object : this->m_objectsByRenderOrder) {
-		if (auto* model = dynamic_cast<Objects::CModel*> (object); model != nullptr) {
+		if (auto* model = dynamic_cast<Objects::CModel*> (object);
+		    model != nullptr && this->groupAncestorsVisible (model->getObject ())) {
 		    model->renderShadow (this->m_shadowStage.pointMatrices[slot][face]);
 		}
 	    }
@@ -927,7 +946,7 @@ void CScene::updateLights () {
 	if (light->id == s_killLight) {
 	    continue;
 	}
-	if (!light->groupVisible->value->getBool ()) {
+	if (!light->groupVisible->value->getBool () || !this->groupAncestorsVisible (*light)) {
 	    continue;
 	}
 	glm::vec3 origin = light->origin->value->getVec3 ();
@@ -1375,7 +1394,8 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 
 	this->m_compositionRenderTarget = target;
 	for (CObject* child : this->m_objectsByRenderOrder) {
-	    if (compositionSubmitted.contains (child->getId ()) || compositionAncestor (child) != composition) {
+	    if (compositionSubmitted.contains (child->getId ()) || !this->groupAncestorsVisible (child->getObject ())
+		|| compositionAncestor (child) != composition) {
 		continue;
 	    }
 	    if (auto* nested = dynamic_cast<Objects::CImage*> (child);
@@ -1399,6 +1419,9 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 
     for (const auto& cur : this->m_objectsByRenderOrder) {
 	if (compositionSubmitted.contains (cur->getId ())) {
+	    continue;
+	}
+	if (!this->groupAncestorsVisible (cur->getObject ())) {
 	    continue;
 	}
 	if (auto* ancestor = compositionAncestor (cur); ancestor != nullptr) {

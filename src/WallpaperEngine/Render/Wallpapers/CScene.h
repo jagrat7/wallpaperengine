@@ -244,6 +244,7 @@ private:
     static glm::vec4 calculateFogParams (float start, float end, float startDensity, float endDensity);
     void stageShadowMatrices ();
     void renderShadowAtlas ();
+    [[nodiscard]] bool groupAncestorsVisible (const Object& object) const;
     bool m_shadowStageBuilt = false;
     ShadowStage m_shadowStage {};
     SceneFog m_fog {};
