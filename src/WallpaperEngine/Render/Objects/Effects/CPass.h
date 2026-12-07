@@ -276,6 +276,8 @@ private:
     glm::vec4 m_texture0Resolution = {};
     // g_Texture<n>Texel follows g_Texture<n>Resolution, which a slot's texture can change while it plays
     std::array<const glm::vec4*, EngineUniforms::RESOLUTION_SLOTS> m_textureResolutions = {};
+    /** g_Texture1Resolution to g_Texture9Resolution, copied from the texture each slot binds when it draws */
+    mutable std::array<glm::vec4, EngineUniforms::RESOLUTION_SLOTS> m_slotResolutions = {};
     std::array<glm::vec4, EngineUniforms::RESOLUTION_SLOTS> m_textureTexels = {};
     bool m_usesTextureTexels = false;
     std::shared_ptr<const CFBO> m_resolvedDrawTo = nullptr;

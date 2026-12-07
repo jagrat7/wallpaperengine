@@ -507,6 +507,9 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 
 	if (index == 0) {
 	    texture0 = expectedTexture;
+	} else if (index < EngineUniforms::RESOLUTION_SLOTS) {
+	    this->m_slotResolutions[index] = expectedTexture != nullptr ? *expectedTexture->getResolution ()
+									  : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
 	}
     }
 }
@@ -1388,17 +1391,23 @@ void CPass::setupTextureUniforms () {
 	if (texture == nullptr) {
 	    continue;
 	}
-	this->addUniform (namestream.str (), texture->getResolution ());
-	if (textureIndex >= 0 && textureIndex < EngineUniforms::RESOLUTION_SLOTS) {
+	if (textureIndex >= 1 && textureIndex < EngineUniforms::RESOLUTION_SLOTS) {
 	    resolved[textureIndex] = true;
-	    this->m_textureResolutions[textureIndex] = texture->getResolution ();
+	    this->m_slotResolutions[textureIndex] = *texture->getResolution ();
+	} else if (textureIndex != 0) {
+	    this->addUniform (namestream.str (), texture->getResolution ());
 	}
     }
 
+    // slots 1 to 9 read a copy that binding refreshes, since the texture a slot ends up with at draw time can
+    // differ from this guess (a "previous" bind, a texture that isn't ready yet)
     for (int slot = 1; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
 	if (!resolved[slot]) {
-	    this->addUniform ("g_Texture" + std::to_string (slot) + "Resolution", EngineUniforms::EMPTY_TEXTURE_RESOLUTION);
+	    this->m_slotResolutions[slot] = EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
 	}
+
+	this->addUniform ("g_Texture" + std::to_string (slot) + "Resolution", &this->m_slotResolutions[slot]);
+	this->m_textureResolutions[slot] = &this->m_slotResolutions[slot];
     }
 
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
