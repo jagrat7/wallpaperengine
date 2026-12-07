@@ -3104,6 +3104,12 @@ void WallpaperApplication::signal (int signal) {
     this->m_context.state.general.keepRunning = false;
 }
 
+bool WallpaperApplication::stopRequested () const {
+    constexpr uint32_t stopSignals = (1u << SIGINT) | (1u << SIGTERM) | (1u << SIGQUIT) | (1u << SIGHUP);
+    return !this->m_context.state.general.keepRunning
+	|| (this->m_pendingSignals.load (std::memory_order_relaxed) & stopSignals) != 0;
+}
+
 void WallpaperApplication::requestSignal (int signal) {
     if (signal < 0 || signal >= 32) {
 	return;

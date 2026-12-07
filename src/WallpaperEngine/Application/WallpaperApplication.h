@@ -71,6 +71,8 @@ public:
     void requestSignal (int signal);
     /** Runs the handlers for every signal recorded since the last pass, on the main thread. */
     void dispatchSignals ();
+    /** Whether a stop signal is waiting for dispatchSignals or was already handled */
+    [[nodiscard]] bool stopRequested () const;
     void checkPropertyReload ();
     [[nodiscard]] std::string resolveWallpaperLookupKey (const std::string& backgroundKey) const;
     /**

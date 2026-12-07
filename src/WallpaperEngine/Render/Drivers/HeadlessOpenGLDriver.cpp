@@ -1,4 +1,5 @@
 #include "HeadlessOpenGLDriver.h"
+#include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h"
 
@@ -101,7 +102,8 @@ void writeUint32 (uint8_t* destination, const uint32_t value) {
 } // namespace
 
 HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, WallpaperApplication& app) :
-    VideoDriver (app, m_mouseInput), m_context (context), m_startTime (std::chrono::steady_clock::now ()) {
+    VideoDriver (app, m_mouseInput), m_context (context), m_startTime (std::chrono::steady_clock::now ()),
+    m_frameDone (m_startTime) {
     const auto& geometry = context.settings.render.window.geometry;
     this->m_size = context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW && geometry.z > 0
 	    && geometry.w > 0
@@ -407,9 +409,19 @@ uint32_t HeadlessOpenGLDriver::getPassCounter () const { return this->m_passCoun
 void HeadlessOpenGLDriver::dispatchEventQueue () {
     this->m_passCounter++;
 
-    // the reader is still busy with the last frame: drawing another would only be thrown away
-    if (this->m_streamFd >= 0 && !this->flushFrame (READER_WAIT_MS)) {
-	return;
+    // the reader is still busy with the last frame: drawing another would only be thrown away. A fixed clock waits
+    // for the reader instead, until a stop is asked for, because the application has already taken this pass's time
+    // and skipping the frame would give the next one a zero time step
+    if (this->m_streamFd >= 0) {
+	bool flushed = this->flushFrame (READER_WAIT_MS);
+
+	while (!flushed && this->m_fixedStep > 0.0f && !this->m_streamClosed && !this->getApp ().stopRequested ()) {
+	    flushed = this->flushFrame (READER_WAIT_MS);
+	}
+
+	if (!flushed) {
+	    return;
+	}
     }
 
     const double minimumTime = 1.0 / static_cast<double> (std::max (1, this->m_context.settings.render.maximumFPS));
