@@ -136,6 +136,9 @@ HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, Wallpap
 
     this->m_output = new Output::HeadlessOutput (context, *this, this->m_size);
     this->openFrameStream ();
+    if (context.settings.mouse.enabled && this->m_streamFd >= 0) {
+	this->m_mouseInput.attach (this->m_streamFd, this->m_size);
+    }
 }
 
 HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
@@ -458,6 +461,7 @@ void HeadlessOpenGLDriver::dispatchEventQueue () {
 	return;
     }
 
+    this->m_mouseInput.readFrame ();
     const auto drawStart = std::chrono::steady_clock::now ();
 
     if (this->m_timing) {
