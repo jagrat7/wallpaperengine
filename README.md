@@ -1,18 +1,16 @@
-# linux-wallpaperengine (extended fork)
+# linux-wallpaperengine (WallpaperX fork)
 
-A heavily extended fork of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine),
-the open-source engine that runs Wallpaper Engine backgrounds on Linux. This project
-has used AI to assist in various aspects including parity work, engine architecture
-changes, UI development, and documentation. This is also my first attempt on such a
-complex project. There are going to be bugs needing to be fixed and methods needing
-to be changed along the way.
+The renderer [WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) runs to
+draw Wallpaper Engine backgrounds on Linux. It builds on
+[portghost-dev/linux-wallpaperengine](https://github.com/portghost-dev/linux-wallpaperengine),
+a heavily extended fork of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine),
+and adds what WallpaperX and its wallpaper maker need: rendering without a window,
+streaming frames to the app, and closer parity with Wallpaper Engine's scene options,
+effects and puppets. This project has used AI to assist in various aspects including
+parity work, engine architecture changes and documentation.
 
-The point of publishing is not to compete with upstream, but to act as a proof of
-concept for the community, and to give back to it. Upstream built the foundation that
-makes a project like this possible at all, and anything here that upstream wants is
-theirs for the taking. None of this would exist without Almamu's engine, and my work
-on this project building on upstream's code has given me a great appreciation for the
-incredible effort that it must have taken to build this from scratch.
+WallpaperX downloads this renderer's latest release and runs it ahead of any other
+`linux-wallpaperengine` on your PATH, so most people never install it by hand.
 
 This fork's goal is a few things: make scene wallpapers render the way they do on
 Windows with full parity, make the engine cheap enough on system resources to leave
@@ -22,10 +20,10 @@ verified against the real Windows renderer, wallpaper by wallpaper, over several
 months of side-by-side comparison. It's still nowhere near 100% complete, but most
 scenes run remarkably close.
 
-This was built and tested on a system with a 5000 series NVIDIA GPU and a 9000 series
-AMD CPU running CachyOS with Hyprland. Brief verification was done on a VM running
-CachyOS with KDE Plasma. The engine was briefly checked for portability using the AMD
-iGPU successfully.
+portghost-dev's work was built and tested on a system with a 5000 series NVIDIA GPU
+and a 9000 series AMD CPU running CachyOS with Hyprland. Brief verification was done
+on a VM running CachyOS with KDE Plasma. The engine was briefly checked for
+portability using the AMD iGPU successfully.
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) explains the machine: how the pieces fit, why
 the design went this way, and where to start reading.
@@ -33,7 +31,42 @@ the design went this way, and where to start reading.
 with `file::token` anchors for every claim, a complete switch and verb map, and a
 guide to which pieces can be lifted on their own.
 
-## What is different from upstream
+## What this fork adds
+
+On top of portghost-dev's engine, described in the next section:
+
+- **Rendering without a window.** `--headless` draws into an off-screen EGL
+  surface of the `--window` size and never connects to a display server. With
+  `--screenshot` it writes one PNG and exits on its own. `--frame-stream <file>`
+  keeps rendering at `--fps` and writes each frame to `<file>` (a pipe or
+  `/dev/fd/N` works): a 16-byte header (`LWEF`, then width, height and frame
+  number as little-endian uint32) and the RGBA pixels, top row first. The engine
+  waits while the reader is behind and exits when it goes away. WallpaperX's maker
+  previews and thumbnails use these.
+- **Scene options as Wallpaper Engine 2.8.52 draws them.** Camera shake
+  (`camerashake`, `camerashakespeed`, `camerashakeamplitude`,
+  `camerashakeroughness`), the `fov` and `perspectiveoverridefov` defaults and
+  their clamping, and `zoom`.
+- **Effects.** Effect render targets honour `width`, `height`, `fit`, `format` and
+  `"uvs": "repeat"`; the effect matrices (`g_EffectModelMatrix`,
+  `g_EffectTextureProjectionMatrix`) follow the layer's transform and rotation;
+  effect conditions, functions and animated constants are evaluated; and the
+  shader translation keeps names and formats Wallpaper Engine's HLSL relies on.
+  Captions and particles are placed from the canvas size, not the zoomed view.
+- **Puppets.** Bones are resolved by name, model files are parsed with bounds
+  checks so every animation clip loads, and animation layers blend as authored:
+  additive and override layers, with their weights.
+- **No playlists in the engine.** The client decides what to show and when, so
+  the lane system (rotation, schedules, timed advance) and the `lwe-ui` control
+  panel are gone. Upstream's `--playlist` and `--steamplaylist` stay.
+- **Releases.** Each `v<version>` tag publishes a ready-to-run x86_64 build,
+  `linux-wallpaperengine-<version>-linux-x86_64.tar.gz`, with its libraries
+  bundled and a `.sha256` beside it. See [Installing](#installing).
+
+[`docs/FORK-MAP.md`](docs/FORK-MAP.md) lists each change with its anchors in the
+source.
+
+## What portghost-dev's fork changed from upstream
 
 ### Rendering
 - Camera and projection work: orthographic and perspective cameras, parallax, zoom,
@@ -97,24 +130,54 @@ now look right, and the ones that do not are how the work continues.
 
 ## Installing
 
+WallpaperX installs it for you: open Settings → Providers and press Install next to
+Steam Wallpaper Engine, or apply a wallpaper and press Install in the dialog. It
+downloads the latest release into its own folder, with no password and no package
+manager.
+
+To install a release by hand, download
+`linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the
+[latest release](https://github.com/jagrat7/wallpaperengine/releases/latest) and
+unpack it anywhere. Everything it needs beyond the system's graphics, audio and
+desktop libraries is inside, and it finds its own files from wherever it is linked:
+
 ```
-git clone https://github.com/portghost-dev/linux-wallpaperengine
-cd linux-wallpaperengine
+mkdir -p ~/.local/lib/linux-wallpaperengine ~/.local/bin
+tar -xzf linux-wallpaperengine-*-linux-x86_64.tar.gz -C ~/.local/lib/linux-wallpaperengine --strip-components=1
+ln -s ~/.local/lib/linux-wallpaperengine/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
+linux-wallpaperengine --help
+```
+
+The release is built on Ubuntu 24.04 and needs glibc 2.39 or newer: Arch, Fedora 40
+or newer, Ubuntu 24.04 or newer, Debian 13. It is x86-64 only.
+
+To build from source on an Arch-family system instead:
+
+```
+git clone https://github.com/jagrat7/wallpaperengine
+cd wallpaperengine
 bash install.sh
 ```
 
 `install.sh` installs the dependencies through pacman, builds the engine, and
 links it into `~/.local/bin`. It prints what it is doing at each step and lets
-pacman ask before installing anything.
-
-Scope, stated plainly: the project is x86-64 only, and it has been tested on
-CachyOS under Hyprland and KDE Plasma. Other Arch-family systems should work.
-Other distributions have not been tried; the build itself is ordinary cmake, so
-adapt the dependency list from upstream's README and use the manual steps below.
+pacman ask before installing anything. Other distributions can follow
+[Building the engine by hand](#building-the-engine-by-hand); the release workflow
+in `.github/workflows/` shows the build on Ubuntu.
 
 ## Uninstalling
 
-If you run the engine as the systemd user service `lwe-engine.service`, stop it
+A release unpacked by hand goes with its folder and link:
+
+```
+rm -rf ~/.local/lib/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
+```
+
+WallpaperX keeps the build it downloaded under
+`~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`, and removing the
+app's data removes it.
+
+For a build from `install.sh`: if you run the engine as the systemd user service `lwe-engine.service`, stop it
 first:
 
 ```
@@ -341,35 +404,20 @@ variable, which still works.
 - A scene whose objects depend on each other in a loop still loads; the log
   names the objects in the loop ("Dependency cycle among scene objects ...").
 
-## About this repository
-
-This repository began as a snapshot publication, a single commit on top of the
-upstream base it was forked from. Development has continued here since.
-
-Two of the calibration instruments used to bring the renderer to parity ship
-in `tools/instruments/`: a generated HDR-bloom test scene and a generated
-lighting probe, each with its generator, its readout script, a capture, and a
-README explaining how to use it.
-
 ## Credits
 
 - [Almamu](https://github.com/Almamu) and the linux-wallpaperengine contributors.
   This fork stands entirely on their engine, and it is meant as a thank-you to
   that work, not a replacement for it.
+- [portghost-dev](https://github.com/portghost-dev/linux-wallpaperengine), whose
+  extended fork this one is built on: the parity, performance and architecture work
+  described above.
 - Fixes and ideas were adopted from the parallel forks by
   [ian-vinson](https://github.com/ian-vinson) and
   [Haberno](https://github.com/Haberno), including CEF bootstrap fixes, live
   property reload, audio device handling, config parsing, package lookup behavior,
   and parts of the shadow and tube-light work that extended this fork's existing
   lighting system. Their work is credited here rather than inline in the source.
-- Texture compression uses Intel's
-  [ISPC Texture Compressor](https://github.com/GameTechDev/ISPCTextureCompressor),
-  vendored under `src/External/ISPCTextureCompressor/` and used under the MIT
-  license included there.
-- Wallpaper Engine itself is the work of
-  [Kristjan Skutta](https://store.steampowered.com/app/431960/Wallpaper_Engine/).
-  This project renders content you own through your own Steam license; it ships
-  none of Wallpaper Engine's assets.
 
 ## License
 
