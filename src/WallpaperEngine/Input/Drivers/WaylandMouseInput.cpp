@@ -18,18 +18,7 @@ WaylandMouseInput::WaylandMouseInput (const WallpaperEngine::Render::Drivers::Wa
 
 void WaylandMouseInput::update () {
     if (!this->m_waylandDriver.getApp ().getContext ().settings.mouse.enabled) {
-	this->m_pos = { 0, 0 };
-	return;
-    }
-
-    if (m_waylandDriver.viewportInFocus && m_waylandDriver.viewportInFocus->rendering) {
-	// GLOBAL layout coords: CScene::updateMouse subtracts the rendered
-	// output's layout origin, so surface-local positions broke every
-	// non-origin monitor (the multi-monitor "mouse never worked" bug)
-	const auto* vp = m_waylandDriver.viewportInFocus;
-	this->m_pos = glm::dvec2 (
-	    vp->mousePos.x + vp->globalPosition.x * vp->scale, vp->mousePos.y + vp->globalPosition.y * vp->scale
-	);
+	this->m_hyprlandCursor.reset ();
 	return;
     }
 
@@ -39,32 +28,36 @@ void WaylandMouseInput::update () {
     }
     this->m_lastHyprlandQuery = now;
 
-    const auto globalCursor = this->queryHyprlandCursorPosition ();
-    if (!globalCursor.has_value ()) {
-	this->m_pos = { 0, 0 };
-	return;
+    this->m_hyprlandCursor = this->queryHyprlandCursorPosition ();
+}
+
+const WallpaperEngine::Render::Drivers::Output::WaylandOutputViewport*
+WaylandMouseInput::getHyprlandOutputViewport () const {
+    if (!this->m_hyprlandCursor) {
+	return nullptr;
     }
 
     for (const auto* viewport : this->m_waylandDriver.m_screens) {
-	if (!viewport || viewport->size.x <= 0 || viewport->size.y <= 0) {
+	if (!viewport || !viewport->rendering || viewport->size.x <= 0 || viewport->size.y <= 0) {
 	    continue;
 	}
 
-	const double localX = globalCursor->x - viewport->globalPosition.x;
-	const double localY = globalCursor->y - viewport->globalPosition.y;
+	const double localX = this->m_hyprlandCursor->x - viewport->globalPosition.x;
+	const double localY = this->m_hyprlandCursor->y - viewport->globalPosition.y;
 	if (localX < 0.0 || localY < 0.0 || localX > viewport->size.x || localY > viewport->size.y) {
 	    continue;
 	}
 
-	this->m_pos = { (localX + viewport->globalPosition.x) * viewport->scale,
-			(localY + viewport->globalPosition.y) * viewport->scale };
-	return;
+	return viewport;
     }
 
-    this->m_pos = { 0, 0 };
+    return nullptr;
 }
 
 glm::dvec2 WaylandMouseInput::position () const {
+    if (const auto* viewport = this->getHyprlandOutputViewport ()) {
+	return *this->m_hyprlandCursor * static_cast<double> (viewport->scale);
+    }
     const auto* viewport = this->getActiveOutputViewport ();
 
     if (!viewport) {
@@ -84,10 +77,6 @@ glm::dvec2 WaylandMouseInput::position () const {
 
     if (viewport == m_waylandDriver.viewportInFocus) {
 	return { viewport->mousePos.x + origin.x, viewport->mousePos.y + origin.y };
-    }
-
-    if (this->m_pos.x != 0 || this->m_pos.y != 0) {
-	return this->m_pos;
     }
 
     // No IPC data (non-Hyprland): freeze at the last hover position, Windows-like
@@ -110,6 +99,10 @@ std::optional<glm::dvec2> WaylandMouseInput::resolveNormalized () const {
     if (!this->m_waylandDriver.getApp ().getContext ().settings.mouse.enabled) {
 	return std::nullopt;
     }
+    if (const auto* viewport = this->getHyprlandOutputViewport ()) {
+	const auto local = *this->m_hyprlandCursor - glm::dvec2 (viewport->globalPosition);
+	return glm::clamp (local / glm::dvec2 (viewport->size), 0.0, 1.0);
+    }
 
     if (m_waylandDriver.viewportInFocus && m_waylandDriver.viewportInFocus->rendering) {
 	const auto* vp = m_waylandDriver.viewportInFocus;
@@ -117,24 +110,6 @@ std::optional<glm::dvec2> WaylandMouseInput::resolveNormalized () const {
 	const double h = static_cast<double> (vp->size.y) * vp->scale;
 	if (w > 0 && h > 0) {
 	    return glm::dvec2 { glm::clamp (vp->mousePos.x / w, 0.0, 1.0), glm::clamp (vp->mousePos.y / h, 0.0, 1.0) };
-	}
-    }
-
-    // IPC-tracked global position (update() keeps m_pos in scaled layout coords)
-    if (this->m_pos.x != 0 || this->m_pos.y != 0) {
-	for (const auto* vp : this->m_waylandDriver.m_screens) {
-	    if (!vp || vp->size.x <= 0 || vp->size.y <= 0) {
-		continue;
-	    }
-	    const double ox = vp->globalPosition.x * vp->scale;
-	    const double oy = vp->globalPosition.y * vp->scale;
-	    const double w = static_cast<double> (vp->size.x) * vp->scale;
-	    const double h = static_cast<double> (vp->size.y) * vp->scale;
-	    const double lx = this->m_pos.x - ox;
-	    const double ly = this->m_pos.y - oy;
-	    if (lx >= 0 && ly >= 0 && lx <= w && ly <= h) {
-		return glm::dvec2 { glm::clamp (lx / w, 0.0, 1.0), glm::clamp (ly / h, 0.0, 1.0) };
-	    }
 	}
     }
 

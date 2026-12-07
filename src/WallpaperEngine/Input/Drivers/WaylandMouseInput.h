@@ -50,6 +50,7 @@ public:
 private:
     [[nodiscard]] std::optional<glm::dvec2> resolveNormalized () const;
     [[nodiscard]] const Render::Drivers::Output::WaylandOutputViewport* getActiveOutputViewport () const;
+    [[nodiscard]] const Render::Drivers::Output::WaylandOutputViewport* getHyprlandOutputViewport () const;
     [[nodiscard]] std::optional<glm::dvec2> queryHyprlandCursorPosition () const;
 
     /**
@@ -57,7 +58,7 @@ private:
      */
     const WallpaperEngine::Render::Drivers::WaylandOpenGLDriver& m_waylandDriver;
 
-    glm::dvec2 m_pos = {};
+    std::optional<glm::dvec2> m_hyprlandCursor;
     std::chrono::steady_clock::time_point m_lastHyprlandQuery = {};
 };
 } // namespace WallpaperEngine::Input::Drivers
