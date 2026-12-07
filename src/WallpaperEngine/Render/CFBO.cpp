@@ -76,6 +76,10 @@ void CFBO::createGL (const uint32_t textureWidth, const uint32_t textureHeight) 
     glTexImage2D (
 	GL_TEXTURE_2D, 0, internalFormat, textureWidth, textureHeight, 0, pixelFormat, pixelType, nullptr
     );
+    // three-channel targets get an alpha channel for storage only; they sample opaque like Direct3D's RGB formats
+    if (format == TextureFormat_RGB888 || format == TextureFormat_RGB565 || format == TextureFormat_RGB161616f) {
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    }
     // label stuff for debugging
 #if !NDEBUG
     glObjectLabel (GL_TEXTURE, this->m_texture, -1, this->m_name.c_str ());
