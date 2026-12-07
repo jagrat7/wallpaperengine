@@ -231,8 +231,9 @@ void CParticle::setup () {
     // Convert origin from screen space to centered space
     // Projection uses ortho(-width/2, width/2, -height/2, height/2)
     // but particle origins are in screen space where (0,0) is top-left
-    m_lastScreenWidth = getScene ().getCamera ().getWidth ();
-    m_lastScreenHeight = getScene ().getCamera ().getHeight ();
+    // The canvas, not the camera's view, which zoom narrows; matches updateTransformAndControlPoints
+    m_lastScreenWidth = static_cast<float> (getScene ().getWidth ());
+    m_lastScreenHeight = static_cast<float> (getScene ().getHeight ());
 
     if (isChildSystem ()) {
 	// Child systems live in the parent's local space: the parent's transform is

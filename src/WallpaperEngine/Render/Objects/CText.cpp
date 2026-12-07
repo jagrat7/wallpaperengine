@@ -578,8 +578,9 @@ void CText::render () {
 	);
     }
 
-    const float scene_w = getScene ().getCamera ().getWidth ();
-    const float scene_h = getScene ().getCamera ().getHeight ();
+    // The canvas, not the camera's view: zoom narrows the view, and the origin is in canvas pixels
+    const float scene_w = static_cast<float> (getScene ().getWidth ());
+    const float scene_h = static_cast<float> (getScene ().getHeight ());
     const glm::vec3 gl_origin = {
 	origin.x - scene_w * 0.5f,
 	scene_h * 0.5f - origin.y,
