@@ -29,7 +29,7 @@ protected:
 
     std::optional<std::string> m_currentPlayer = std::nullopt;
 
-    DBusConnection* m_connection;
+    DBusConnection* m_connection = nullptr;
     DBusPendingCall* m_positionCall = nullptr;
     int m_errorsLogged = 0;
 };

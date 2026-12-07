@@ -65,8 +65,11 @@ DBusMediaSource::DBusMediaSource (std::chrono::milliseconds updateInterval) : Me
 
     this->m_connection = dbus_bus_get (DBUS_BUS_SESSION, &err);
 
+    // Without a session bus (a service, a container, a test) wallpapers still play, with no media info
     if (!this->m_connection) {
-	sLog.exception ("Could not connect to DBus: ", err.message);
+	sLog.error ("Could not connect to DBus, so wallpapers get no media info: ", err.message);
+	dbus_error_free (&err);
+	return;
     }
 
     dbus_connection_add_filter (this->m_connection, dbus_message_filter, this, nullptr);
@@ -83,6 +86,10 @@ DBusMediaSource::DBusMediaSource (std::chrono::milliseconds updateInterval) : Me
 }
 
 DBusMediaSource::~DBusMediaSource () {
+    if (this->m_connection == nullptr) {
+	return;
+    }
+
     if (this->m_positionCall != nullptr) {
 	dbus_pending_call_cancel (this->m_positionCall);
 	dbus_pending_call_unref (this->m_positionCall);
@@ -229,6 +236,10 @@ void DBusMediaSource::parsePosition (DBusMessageIter& variant) {
 void DBusMediaSource::update () {
     this->MediaSource::update ();
 
+    if (this->m_connection == nullptr) {
+	return;
+    }
+
     // drain any dbus events
     dbus_connection_read_write (this->m_connection, 0);
 
@@ -242,6 +253,10 @@ DBusMessage* DBusMediaSource::dbusMessage (
     const char* bus_name, const char* path, const char* interface, const char* method, const char* iface,
     const char* prop
 ) {
+    if (this->m_connection == nullptr) {
+	return nullptr;
+    }
+
     DBusError err;
     dbus_error_init (&err);
 
