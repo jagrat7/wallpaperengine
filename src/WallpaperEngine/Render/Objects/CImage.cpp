@@ -980,8 +980,10 @@ void CImage::setupPasses () {
 	pass->setModelViewProjectionMatrixInverse (inverseProjection);
 	pass->setViewProjectionMatrix (projection);
 	// a pass drawing to an effect FBO places its vertices on the layer through the effect matrices; the pass
-	// drawing the layer already does through its own (0x1401e8030). A fullscreen layer's quad is the screen
-	if (drawTo != this->getScene ().getFBO () && !this->getImage ().model->fullscreen) {
+	// drawing the layer already does through its own (0x1401e8030). Only a passthrough fullscreen layer's last pass
+	// draws the screen quad itself; any other layer's last pass is placed, scaled and turned like a normal layer
+	if (drawTo != this->getScene ().getFBO ()
+	    && !(this->getImage ().model->passthrough && this->getImage ().model->fullscreen)) {
 	    if (isFirstPass) {
 		pass->setEffectModelMatrices (
 		    &this->m_effectModelCopy, &this->m_effectModelViewProjectionCopy,
