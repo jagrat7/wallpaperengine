@@ -1,5 +1,7 @@
 #include "AssetLocator.h"
 
+#include <atomic>
+
 #include "AssetLoadException.h"
 
 #include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
@@ -10,7 +12,10 @@
 
 using namespace WallpaperEngine::Assets;
 
-AssetLocator::AssetLocator (ContainerUniquePtr filesystem) : m_filesystem (std::move (filesystem)) { }
+AssetLocator::AssetLocator (ContainerUniquePtr filesystem) : m_filesystem (std::move (filesystem)) {
+    static std::atomic<uint64_t> s_nextId { 1 };
+    this->m_id = s_nextId.fetch_add (1, std::memory_order_relaxed);
+}
 
 std::string AssetLocator::shader (const std::filesystem::path& filename) const {
     try {

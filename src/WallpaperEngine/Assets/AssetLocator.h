@@ -2,6 +2,8 @@
 
 #include "WallpaperEngine/FileSystem/Container.h"
 
+#include <cstdint>
+
 namespace WallpaperEngine::Media {
 class MediaSource;
 }
@@ -23,11 +25,14 @@ public:
     /** scene-dependent virtual assets (the HDR bloom ladder's effect file varies
      *  with bloomhdriterations, so CScene registers it at construction time) */
     VirtualAdapter& getVFS () const;
+    /** Never reused by another locator, unlike its address, so caches can key on it */
+    [[nodiscard]] uint64_t getId () const { return this->m_id; }
 
 private:
     std::string shader (const std::filesystem::path& filename) const;
 
     ContainerUniquePtr m_filesystem;
+    uint64_t m_id;
 };
 
 using AssetLocatorUniquePtr = std::unique_ptr<AssetLocator>;

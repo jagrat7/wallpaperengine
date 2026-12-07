@@ -184,11 +184,10 @@ bool CText::loadEmbeddedFont () {
 
 std::shared_ptr<const std::vector<uint8_t>>
 CText::readFont (const Assets::AssetLocator& locator, const std::string& path) {
-    // a locator only lives as long as its wallpaper, and so do the fonts read through it; a later
-    // locator at the same address finds only expired entries and reads its own fonts again
-    static std::map<std::pair<const Assets::AssetLocator*, std::string>, std::weak_ptr<const std::vector<uint8_t>>>
-	shared;
-    const auto key = std::make_pair (&locator, path);
+    // keyed by the locator's id, not its address: a later locator can reuse the address while text
+    // objects of the old wallpaper still hold its fonts
+    static std::map<std::pair<uint64_t, std::string>, std::weak_ptr<const std::vector<uint8_t>>> shared;
+    const auto key = std::make_pair (locator.getId (), path);
 
     if (const auto found = shared.find (key); found != shared.end ()) {
 	if (auto font = found->second.lock ()) {

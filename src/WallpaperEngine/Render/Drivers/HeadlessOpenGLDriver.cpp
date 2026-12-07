@@ -311,12 +311,17 @@ bool HeadlessOpenGLDriver::collectFrame () {
 	}
 
 	glUnmapBuffer (GL_PIXEL_PACK_BUFFER);
-    } else {
-	sLog.error ("Cannot map the frame stream's pixel buffer, GL error ", glGetError ());
     }
 
     glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
     this->m_frameReadBack = false;
+
+    // a frame that couldn't be read is skipped rather than sent with the last frame's pixels under a new number
+    if (mapped == nullptr) {
+	sLog.error ("Cannot map the frame stream's pixel buffer, GL error ", glGetError ());
+	return false;
+    }
+
     this->m_frameWritten = 0;
     return true;
 }
@@ -437,6 +442,11 @@ void HeadlessOpenGLDriver::dispatchEventQueue () {
 	readback = secondsSince (startTime);
 	this->flushFrame (0);
 	write = secondsSince (startTime) - readback;
+    }
+
+    // the reader went away while this frame was sent: drawing another is wasted work before the loop stops
+    if (this->m_streamClosed) {
+	return;
     }
 
     const auto drawStart = std::chrono::steady_clock::now ();

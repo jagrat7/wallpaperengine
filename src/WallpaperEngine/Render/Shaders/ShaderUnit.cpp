@@ -774,7 +774,11 @@ constexpr size_t MAX_COMPATIBILITY_REWRITES = 512;
 } // namespace
 
 std::string ShaderUnit::applyCompatibility () const {
-    const std::string& linked = this->m_link != nullptr ? this->m_link->m_preprocessed : std::string ();
+    // only a vertex unit's rewrite reads the linked unit, so only its key needs the linked source
+    static const std::string noLink;
+    const std::string& linked = this->m_type == GLSLContext::UnitType_Vertex && this->m_link != nullptr
+	? this->m_link->m_preprocessed
+	: noLink;
     std::string key;
     key.reserve (linked.size () + this->m_preprocessed.size () + 24);
     key += std::to_string (static_cast<int> (this->m_type)) + ':' + std::to_string (linked.size ()) + ':';
