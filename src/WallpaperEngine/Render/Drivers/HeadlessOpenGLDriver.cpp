@@ -146,6 +146,12 @@ HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
     }
 
     if (this->m_streamFd >= 0) {
+	// the last frame drawn is still in the pixel buffer, as it is only collected on the next pass: hand it over
+	// before stopping, waiting a moment for the reader like any other frame
+	if (!this->m_streamClosed && this->flushFrame (READER_WAIT_MS) && this->collectFrame ()) {
+	    this->flushFrame (READER_WAIT_MS);
+	}
+
 	close (this->m_streamFd);
     }
 
@@ -304,20 +310,23 @@ bool HeadlessOpenGLDriver::collectFrame () {
 	glMapBufferRange (GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr> (stride * height), GL_MAP_READ_BIT)
     );
 
-    if (mapped != nullptr) {
+    bool read = mapped != nullptr;
+
+    if (read) {
 	// OpenGL reads the bottom row first; the stream is top row first
 	for (int y = 0; y < height; y++) {
 	    memcpy (pixels + y * stride, mapped + (height - y - 1) * stride, stride);
 	}
 
-	glUnmapBuffer (GL_PIXEL_PACK_BUFFER);
+	// GL_FALSE means the buffer's contents were lost while it was mapped, so what was copied can't be trusted
+	read = glUnmapBuffer (GL_PIXEL_PACK_BUFFER) == GL_TRUE;
     }
 
     glBindBuffer (GL_PIXEL_PACK_BUFFER, 0);
     this->m_frameReadBack = false;
 
     // a frame that couldn't be read is skipped rather than sent with the last frame's pixels under a new number
-    if (mapped == nullptr) {
+    if (!read) {
 	sLog.error ("Cannot map the frame stream's pixel buffer, GL error ", glGetError ());
 	return false;
     }
