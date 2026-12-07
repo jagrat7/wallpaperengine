@@ -105,6 +105,16 @@ static void validateRawPixelBytes (const Mipmap& mipmap, const Texture& header) 
 	case TextureFormat_R8:
 	    bytesPerPixel = 1;
 	    break;
+	case TextureFormat_RGBA16161616f:
+	case TextureFormat_RGB161616f:
+	    bytesPerPixel = 8;
+	    break;
+	case TextureFormat_RG1616f:
+	    bytesPerPixel = 4;
+	    break;
+	case TextureFormat_R16f:
+	    bytesPerPixel = 2;
+	    break;
 	default:
 	    return;
     }

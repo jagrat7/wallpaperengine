@@ -11,7 +11,7 @@ using namespace WallpaperEngine::Data::Model;
 
 namespace {
 uint32_t bytesPerTexel (const TextureFormat format) {
-    // what CFBO actually allocates: three-channel formats are stored with an alpha channel
+    // what CFBO actually allocates: three-channel formats are stored with an alpha channel, rgb565 as RGBA8
     switch (format) {
 	case TextureFormat_RGBA16161616f:
 	case TextureFormat_RGB161616f:
@@ -21,7 +21,6 @@ uint32_t bytesPerTexel (const TextureFormat format) {
 	case TextureFormat_RGBa1010102:
 	    return 4;
 	case TextureFormat_RG88:
-	case TextureFormat_RGB565:
 	case TextureFormat_R16f:
 	    return 2;
 	case TextureFormat_R8:

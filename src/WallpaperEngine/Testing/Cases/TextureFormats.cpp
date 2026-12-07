@@ -40,11 +40,11 @@ TEST_CASE ("8-bit textures keep their byte uploads", "[textures]") {
 
     const auto rg = CTexture::pixelUpload (TextureFormat_RG88);
     REQUIRE (rg.has_value ());
-    CHECK ((rg->internalFormat == GL_RG8 && rg->format == GL_RG && rg->bytesPerPixel == 2));
+    CHECK ((rg->internalFormat == GL_RG8 && rg->format == GL_RG && rg->type == GL_UNSIGNED_BYTE && rg->bytesPerPixel == 2));
 
     const auto r = CTexture::pixelUpload (TextureFormat_R8);
     REQUIRE (r.has_value ());
-    CHECK ((r->internalFormat == GL_R8 && r->format == GL_RED && r->bytesPerPixel == 1));
+    CHECK ((r->internalFormat == GL_R8 && r->format == GL_RED && r->type == GL_UNSIGNED_BYTE && r->bytesPerPixel == 1));
 
     // block compressed formats go through glCompressedTexImage2D instead
     CHECK_FALSE (CTexture::pixelUpload (TextureFormat_DXT5).has_value ());
