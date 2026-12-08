@@ -650,7 +650,7 @@ void CImage::setup () {
     // TODO: CHECK ORDER OF THINGS, 2419444134'S ID 27 DEPENDS ON 104'S COMPOSITE_A WHEN OUR LAST RENDER IS ON
     // COMPOSITE_B
     // TODO: SUPPORT PASSTHROUGH (IT'S A SHADER)
-    if (this->m_image.model->passthrough) {
+    if (this->m_image.model->passthrough && this->m_compositionFBO == nullptr) {
 	// passthrough images without effects are bad, do not draw them
 	if (this->m_image.effects.empty ()) {
 	    return;
@@ -862,6 +862,19 @@ void CImage::setup () {
 	));
 	static const glm::vec4 s_identityColor4 (1.0f);
 	this->m_passes.back ()->addUniform ("g_Color4", &s_identityColor4);
+    }
+
+    // composelayer.vert outputs a fullscreen quad in FBO space, so without a follow-up pass
+    // append a plain copy pass to project the composition buffer onto the layer's scene quad
+    if (this->m_compositionFBO != nullptr && this->m_passes.size () == 1) {
+	this->m_materials.compatibilityMaterials.emplace_back (
+	    MaterialParser::load (this->getScene ().getScene ().project, "materials/util/effectpassthrough.json")
+	);
+	this->m_passes.push_back (new CPass (
+	    *this, std::make_shared<FBOProvider> (this),
+	    **this->m_materials.compatibilityMaterials.back ()->passes.begin (), std::nullopt, std::nullopt,
+	    std::nullopt
+	));
     }
 
     // if there's more than one pass the blendmode has to be moved from the beginning to the end
