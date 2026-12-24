@@ -46,7 +46,7 @@ void logTexUpload (
     );
 }
 
-// LZ4 source bytes are the retained backing store once uploaded - consumers must
+// LZ4 source bytes are a capped texture's retained backing store - consumers must
 // materialize pixels through materializeMip, never read uncompressedData directly
 struct MipPixels {
     const char* data = nullptr;
@@ -76,8 +76,8 @@ MipPixels materializeMip (const WallpaperEngine::Data::Assets::Mipmap& mip) {
 
 std::atomic<uint64_t> g_ramSlimTotal { 0 };
 
-// mips without a compressed copy (raw payloads, stbi file bytes, videos) keep theirs
-void slimRetainedPixels (const WallpaperEngine::Data::Assets::Texture& header) {
+// only a capped texture is uploaded again: it keeps one copy, the compressed one when it has it
+void slimRetainedPixels (const WallpaperEngine::Data::Assets::Texture& header, const bool capped) {
     // video payloads are streamed by the player from the retained buffer - never slim
     if (header.isVideoMp4 || (header.flags & WallpaperEngine::Data::Assets::TextureFlags_Video) != 0) {
 	return;
@@ -86,19 +86,20 @@ void slimRetainedPixels (const WallpaperEngine::Data::Assets::Texture& header) {
 
     for (const auto& [index, mipmaps] : header.images) {
 	for (const auto& mipmap : mipmaps) {
-	    if (mipmap->compressedData != nullptr && mipmap->uncompressedData != nullptr) {
+	    if (mipmap->uncompressedData != nullptr && (!capped || mipmap->compressedData != nullptr)) {
 		freed += static_cast<uint64_t> (mipmap->uncompressedSize);
 		mipmap->uncompressedData.reset ();
+	    }
+	    if (mipmap->compressedData != nullptr && !capped) {
+		freed += static_cast<uint64_t> (mipmap->compressedSize);
+		mipmap->compressedData.reset ();
 	    }
 	}
     }
 
     if (freed > 0) {
 	const uint64_t total = g_ramSlimTotal.fetch_add (freed) + freed;
-	sLog.out (
-	    "LWE-RAMSLIM freed=", freed / (1024 * 1024),
-	    " MiB (LZ4 backing retained) totalFreedMB=", total / (1024 * 1024)
-	);
+	sLog.out ("LWE-RAMSLIM freed=", freed / (1024 * 1024), " MiB totalFreedMB=", total / (1024 * 1024));
     }
 }
 
@@ -595,7 +596,7 @@ void CTexture::createGL () {
 	);
     }
 
-    slimRetainedPixels (*this->m_header);
+    slimRetainedPixels (*this->m_header, this->m_residentScale.has_value ());
 }
 
 void CTexture::expandResidency (const float drawnWidth, const float drawnHeight) {
