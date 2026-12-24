@@ -1,7 +1,7 @@
 #include "CImage.h"
 #include "Effects/EngineUniforms.h"
 
-#include "WallpaperEngine/Render/MipResidency.h"
+#include "WallpaperEngine/Render/CTexture.h"
 
 #include "CRenderable.h"
 
@@ -1108,18 +1108,13 @@ void CImage::render () {
     // Always update screen transform (handles rotation + parallax dynamically)
     this->updateScreenSpacePosition ();
 
-    if (this->m_texture != nullptr) {
-	const auto animScale = this->getImage ().scale->value->getVec3 ();
-	const auto fbo = this->getScene ().getFBO ();
-	const float projW = static_cast<float> (this->getScene ().getWidth ());
-	const float pxPerUnit
-	    = (fbo != nullptr && projW > 0.0f) ? static_cast<float> (fbo->getRealWidth ()) / projW : 1.0f;
-	MipResidency::maybeExpand (
-	    this->m_texture.get (), std::abs (this->getSize ().x * animScale.x) * pxPerUnit,
-	    std::abs (this->getSize ().y * animScale.y) * pxPerUnit,
-	    MipResidency::largestOutputDimension (this->getScene ().getContext ())
-	);
-    }
+    const float pxPerUnit = static_cast<float> (this->getScene ().getFBO ()->getRealWidth ())
+	/ this->getScene ().getCamera ().getWidth ();
+    // a layer with effects, or a hidden one other layers read, draws its texture into the composite only
+    const glm::vec2 drawnSize = this->m_passes.size () > 1 || !imgVisible
+	? glm::vec2 (this->m_mainFBO->getRealWidth (), this->m_mainFBO->getRealHeight ())
+	: glm::abs (glm::vec2 (this->m_pos.z - this->m_pos.x, this->m_pos.w - this->m_pos.y)) * pxPerUnit;
+    expandCappedTexture (this->m_texture.get (), drawnSize.x, drawnSize.y);
 
     this->updatePuppetAnimation ();
 

@@ -5,7 +5,7 @@
 #include "WallpaperEngine/Logging/StatePaths.h"
 #include "WallpaperEngine/Render/LoadQuality.h"
 #include "WallpaperEngine/Render/TexcacheMeta.h"
-#include <set>
+#include <map>
 
 #include <lz4.h>
 
@@ -205,7 +205,8 @@ void baseLevelProbe () {
 }
 
 bool uploadFromTexcache (
-    const WallpaperEngine::Data::Assets::Texture& h, const int capDimension, bool& held, const bool allowCache
+    const WallpaperEngine::Data::Assets::Texture& h, const int capDimension, std::optional<glm::vec2>& residentScale,
+    const bool allowCache
 ) {
     using namespace WallpaperEngine::Data::Assets;
     if (!allowCache) {
@@ -331,7 +332,8 @@ bool uploadFromTexcache (
     const int resident = level - startLevel;
     glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, resident > 0 ? resident - 1 : 0);
     if (startLevel > 0) {
-	held = true;
+	residentScale = glm::vec2 (levels[startLevel].width, levels[startLevel].height)
+	    / glm::vec2 (levels.front ().width, levels.front ().height);
 	sLog.out ("LWE-MIPRESIDENCY capped: dropped ", startLevel, " level(s), ", resident, " resident (cache)");
     }
     logTexUpload ("cache", want, h.width, h.height, resident, uploaded);
@@ -341,8 +343,8 @@ bool uploadFromTexcache (
 
 namespace {
 /** every live CTexture, so expandCappedTexture can find the CTexture behind a provider pointer */
-std::set<CTexture*>& textureRegistry () {
-    static std::set<CTexture*> registry;
+std::map<const TextureProvider*, CTexture*>& textureRegistry () {
+    static std::map<const TextureProvider*, CTexture*> registry;
     return registry;
 }
 } // namespace
@@ -351,8 +353,8 @@ CTexture::CTexture (RenderContext& context, TextureUniquePtr header, const int c
     Helpers::ContextAware (context), m_header (std::move (header)), m_capDimension (capDimension) {
     // ensure the header is parsed
     this->setupResolution ();
-    textureRegistry ().insert (this);
     this->createGL ();
+    textureRegistry ().emplace (this, this);
 }
 
 void CTexture::createGL () {
@@ -403,7 +405,8 @@ void CTexture::createGL () {
     for (const auto& [index, mipmaps] : this->m_header->images) {
 	this->setupOpenGLParameters (index);
 
-	if (index == 0 && uploadFromTexcache (*this->m_header, this->m_capDimension, this->m_held, allowCache)) {
+	if (index == 0
+	    && uploadFromTexcache (*this->m_header, this->m_capDimension, this->m_residentScale, allowCache)) {
 	    continue;
 	}
 
@@ -569,7 +572,9 @@ void CTexture::createGL () {
 	    // rebased chain: GL levels 0..uploadedLevels-1 ARE the whole pyramid;
 	    // setupOpenGLParameters set MAX_LEVEL for the full stored chain, so tighten
 	    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, uploadedLevels > 0 ? uploadedLevels - 1 : 0);
-	    this->m_held = true;
+	    const glm::vec2 imageScale = glm::vec2 (mipmaps[startLevel]->width, mipmaps[startLevel]->height)
+		/ glm::vec2 (mipmaps.front ()->width, mipmaps.front ()->height);
+	    this->m_residentScale = glm::min (this->m_residentScale.value_or (imageScale), imageScale);
 	    sLog.out ("LWE-MIPRESIDENCY capped: dropped ", startLevel, " level(s), ", uploadedLevels, " resident");
 	}
 
@@ -593,8 +598,17 @@ void CTexture::createGL () {
     slimRetainedPixels (*this->m_header);
 }
 
-void CTexture::expandResidency () {
-    if (this->m_capDimension <= 0 || !this->m_held || this->m_textureID == nullptr) {
+void CTexture::expandResidency (const float drawnWidth, const float drawnHeight) {
+    if (!this->m_residentScale.has_value () || this->m_textureID == nullptr) {
+	return;
+    }
+    // 2% margin over the resident texels: sub-pixel scale jitter must not trigger a rebuild
+    const glm::vec2 resident
+	= glm::vec2 (this->getRealWidth (), this->getRealHeight ()) * *this->m_residentScale * 1.02f;
+    // an axis that lost nothing (a 1 px wide gradient) has nothing to gain
+    const bool wider = this->m_residentScale->x < 1.0f && drawnWidth > resident.x;
+    const bool taller = this->m_residentScale->y < 1.0f && drawnHeight > resident.y;
+    if (!wider && !taller) {
 	return;
     }
     if (this->m_header->isVideoMp4 || this->m_header->flags & TextureFlags_Video) {
@@ -605,7 +619,7 @@ void CTexture::expandResidency () {
     delete[] this->m_textureID;
     this->m_textureID = nullptr;
     this->m_capDimension = 0;
-    this->m_held = false;
+    this->m_residentScale.reset ();
     this->createGL ();
     const auto ms
 	= std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - t0).count ();
@@ -616,14 +630,10 @@ void CTexture::expandResidency () {
 }
 
 namespace WallpaperEngine::Render {
-bool expandCappedTexture (const TextureProvider* texture) {
-    for (auto* candidate : textureRegistry ()) {
-	if (static_cast<const TextureProvider*> (candidate) == texture) {
-	    candidate->expandResidency ();
-	    return true;
-	}
+void expandCappedTexture (const TextureProvider* texture, const float drawnWidth, const float drawnHeight) {
+    if (const auto it = textureRegistry ().find (texture); it != textureRegistry ().end ()) {
+	it->second->expandResidency (drawnWidth, drawnHeight);
     }
-    return false;
 }
 } // namespace WallpaperEngine::Render
 

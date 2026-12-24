@@ -1,5 +1,4 @@
 #include "MipResidency.h"
-#include "CTexture.h"
 #include "RenderContext.h"
 #include "WallpaperEngine/Application/Config.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
@@ -168,17 +167,5 @@ bool cappable (const std::string& textureName) {
     std::lock_guard lock (g_lock);
     const auto it = g_verdicts.find (textureName);
     return it != g_verdicts.end () && it->second;
-}
-
-void maybeExpand (const void* textureProvider, const float quadWidth, const float quadHeight, const int liveCap) {
-    if (!enabled () || textureProvider == nullptr) {
-	return;
-    }
-    // 2% margin over the cap: sub-pixel scale jitter must not churn rebuilds
-    const float threshold = static_cast<float> (capDimension (liveCap)) * 1.02f;
-    if (quadWidth <= threshold && quadHeight <= threshold) {
-	return;
-    }
-    expandCappedTexture (static_cast<const TextureProvider*> (textureProvider));
 }
 }
