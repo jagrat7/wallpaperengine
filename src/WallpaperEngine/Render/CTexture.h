@@ -30,10 +30,11 @@ public:
     explicit CTexture (RenderContext& context, TextureUniquePtr header, int capDimension = 0);
     ~CTexture () override;
 
-    /** Demand stream (swap-object rebuild): drop the capped GL objects and re-upload
-     *  the FULL chain from the retained RAM copy. GL context must be current; holders
-     *  pick the new IDs up on their next per-bind query. No-op when not capped. */
-    void expandResidency ();
+    /** Demand stream (swap-object rebuild): once the object is drawn past the texels the resident
+     *  levels hold, drop the capped GL objects and re-upload the FULL chain from the
+     *  retained RAM copy. GL context must be current; holders pick the new IDs up on their next
+     *  per-bind query. No-op when not capped. */
+    void expandResidency (float drawnWidth, float drawnHeight);
 
     [[nodiscard]] GLuint getTextureID (uint32_t imageIndex) const override;
     [[nodiscard]] uint32_t getTextureWidth (uint32_t imageIndex) const override;
@@ -113,7 +114,8 @@ private:
 
     /** mip residency cap (largest resident dimension); 0 = uncapped */
     int m_capDimension = 0;
-    bool m_held = false;
+    /** size of the largest resident level over the stored one, per axis; empty = nothing dropped */
+    std::optional<glm::vec2> m_residentScale;
     /** OpenGL's texture ID */
     GLuint* m_textureID = nullptr;
     /** Resolution vector of the texture */
@@ -122,7 +124,8 @@ private:
     GLPlayerUniquePtr m_player;
 };
 
-/** Find a capped CTexture behind a provider pointer (via the texture registry) and
- *  expand it to its full chain. False when the provider is not a live CTexture. */
-bool expandCappedTexture (const TextureProvider* texture);
+/** Demand trigger, called per image per frame with the size its texture is drawn at: finds the
+ *  CTexture behind a provider pointer (via the texture registry) and expands it when it is capped
+ *  and drawn past its resident texels. No-op when the provider is not a live CTexture. */
+void expandCappedTexture (const TextureProvider* texture, float drawnWidth, float drawnHeight);
 } // namespace WallpaperEngine::Render

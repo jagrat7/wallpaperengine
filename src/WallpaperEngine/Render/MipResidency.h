@@ -26,10 +26,4 @@ int largestOutputDimension (const RenderContext& context);
 void buildReferenceMap (const Data::Model::Scene& scene);
 
 bool cappable (const std::string& textureName);
-
-/** Demand trigger, called per image per frame with the object's on-canvas quad size.
- *  Under LWE_SSFACTOR the canvas is output-sized, so a quad larger than the cap is
- *  literal magnification past the resident texels - the only trigger condition, since
- *  every capped texture is resident at >= the cap. Fast path is two float compares. */
-void maybeExpand (const void* textureProvider, float quadWidth, float quadHeight, int liveOutputMax);
 }
