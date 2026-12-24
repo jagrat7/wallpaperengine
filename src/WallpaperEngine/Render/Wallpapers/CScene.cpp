@@ -1779,6 +1779,15 @@ CScene::leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureForma
     return pair;
 }
 
+std::shared_ptr<CFBO> CScene::getRefractFBO () {
+    if (this->m_refractFBO == nullptr) {
+	const glm::vec2 size { this->m_sceneFBO->getRealWidth (), this->m_sceneFBO->getRealHeight () };
+	this->m_refractFBO
+	    = this->create ("_rt_refractCopy", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f, size, size);
+    }
+    return this->m_refractFBO;
+}
+
 void CScene::reportPoolHighWater () const {
     static const bool on = [] () {
 	const char* e = getenv ("LWE_POOL_HWM");

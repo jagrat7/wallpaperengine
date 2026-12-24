@@ -2441,18 +2441,13 @@ void CParticle::setupPass () {
     // Create the FBO provider for CPass
     m_passFBOProvider = std::make_shared<FBOProvider> (this);
 
-    // For REFRACT: create a copy FBO that shadows _rt_FullFrameBuffer.
+    // For REFRACT: shadow _rt_FullFrameBuffer with the copy FBO the scene's particle systems share.
     // The REFRACT shader reads g_Texture3 (= _rt_FullFrameBuffer) while we render TO the scene FBO.
     // Reading from the same FBO being rendered to is undefined behavior in OpenGL, causing
     // black reads on NVIDIA. By placing a copy FBO with the same name in our FBOProvider,
     // CPass resolves g_Texture3 to the copy instead. We blit the scene content before each render.
     if (m_hasRefract) {
-	auto sceneFBO = getScene ().getActiveRenderTarget ();
-	float w = static_cast<float> (sceneFBO->getRealWidth ());
-	float h = static_cast<float> (sceneFBO->getRealHeight ());
-	m_refractFBO = m_passFBOProvider->create (
-	    "_rt_FullFrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f, { w, h }, { w, h }
-	);
+	m_refractFBO = m_passFBOProvider->alias ("_rt_FullFrameBuffer", getScene ().getRefractFBO ());
     }
 
     // Create CPass with the WP particle shader
